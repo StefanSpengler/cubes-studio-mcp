@@ -320,7 +320,7 @@ const RESOURCES = [
 
 export interface ServerOptions {
   /**
-   * Build a read-only server (PLAN.md #13).
+   * Build a read-only server.
    *
    * Every write-class tool is removed from the registry and from the core
    * surface, rather than being gated. The point is that a read-only install
@@ -365,7 +365,7 @@ export function createMcpServer(bridge: StudioTransport, opts: ServerOptions = {
   }
 
   const server = new Server(
-    { name: readOnly ? "cubes-roblox-mcp-inspector" : "cubes-roblox-mcp", version: "0.2.0" },
+    { name: readOnly ? "cubes-studio-mcp-inspector" : "cubes-studio-mcp", version: "0.3.0" },
     {
       capabilities: {
         tools: { listChanged: true },
@@ -433,7 +433,7 @@ export function createMcpServer(bridge: StudioTransport, opts: ServerOptions = {
   /**
    * MCP tool annotations, derived from the same capability the gate uses.
    * The client surfaces these to the user before they approve a call, so the
-   * hint and the enforcement can never drift apart (ARCHITECTURE-REVIEW.md A2).
+   * hint and the enforcement can never drift apart.
    */
   function annotationsFor(entry: Pick<ToolEntry, "channel" | "readOnly">): Tool["annotations"] {
     const cap = capabilities(entry);
@@ -491,7 +491,7 @@ export function createMcpServer(bridge: StudioTransport, opts: ServerOptions = {
     });
     /**
      * Resources reach Studio through the same `eval` channel the write gate
-     * covers, and used to skip it entirely (AUDIT.md #10). These payloads are
+     * covers, and used to skip it entirely. These payloads are
      * fixed server-authored constants that only read, so they are allowed while
      * writes are off — but they go through one audited helper rather than each
      * call site reaching for the bridge directly.
@@ -574,7 +574,7 @@ export function createMcpServer(bridge: StudioTransport, opts: ServerOptions = {
 
       // Arguments are validated against the tool's own inputSchema before any
       // handler sees them. The MCP SDK does not do this, and every handler used
-      // to cast blindly (AUDIT.md #3, #14).
+      // to cast blindly.
       const schema = schemaFor(name, registry, session);
       const problems = schema ? validateArgs(args, schema) : [];
       if (problems.length > 0) {
@@ -656,7 +656,7 @@ export function createMcpServer(bridge: StudioTransport, opts: ServerOptions = {
       // Cost accounting: only attach when the caller asks for it, or when there's
       // a real signal worth surfacing (snapshot hit, savings, or a slow call).
       // The payload is serialized here and the length reused, rather than
-      // stringified again inside estTokens (AUDIT.md #25).
+      // stringified again inside estTokens.
       const wantsMeta = args.meta === true;
       let payloadChars = 0;
       try {
@@ -717,7 +717,7 @@ export function createMcpServer(bridge: StudioTransport, opts: ServerOptions = {
     }
 
     // Reuse the string measured for buildMeta unless meta or auto_unlocked was
-    // added after it (AUDIT.md #25). A payload that cannot be serialized
+    // added after it. A payload that cannot be serialized
     // becomes a structured error instead of throwing out of the request handler.
     let text: string;
     try {
@@ -739,14 +739,14 @@ export function createMcpServer(bridge: StudioTransport, opts: ServerOptions = {
     }
 
     // Every tool declares an outputSchema, so every result carries
-    // structuredContent (PLAN.md #5). The text block stays alongside it: MCP
+    // structuredContent. The text block stays alongside it: MCP
     // wants both, and clients that predate structured output still work. The
     // normalization above guarantees this is an object.
     const structured = payload as Record<string, unknown>;
 
     // MCP signals tool failure with isError. Without it every failure — bad args,
     // unknown tool, Studio not connected — reads as a clean success to the
-    // client (AUDIT.md #9).
+    // client.
     return {
       content: [{ type: "text", text }],
       structuredContent: structured,
@@ -1159,7 +1159,7 @@ async function ensurePlaceContext(
   // Cached with a TTL rather than forever. The old version resolved once and
   // never refreshed, so opening a different place without restarting the server
   // sent every profile write to the first place's PlaceId for the rest of the
-  // session (ARCHITECTURE-REVIEW.md A4).
+  // session.
   return session.place.resolve(async () => {
     if (!bridge.connected) return { placeId: 0, placeName: "(plugin not connected)" };
     // A refused or failed eval (writes off, timeout) throws, and the cache does
@@ -1238,7 +1238,7 @@ function errorPayload(err: unknown) {
  *
  * Derived from the tool's channel rather than a hardcoded list of names. The old
  * version special-cased four names and then trusted a hand-typed `write` flag that
- * was wrong on six tools (AUDIT.md #2, ARCHITECTURE-REVIEW.md A2).
+ * was wrong on six tools.
  */
 function isWriteTool(name: string, registry: ToolRegistry): boolean {
   if (name === "mutate" || name === "run_code") return true;

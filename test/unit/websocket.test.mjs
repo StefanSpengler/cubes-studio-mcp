@@ -1,5 +1,5 @@
 /**
- * The WebSocket transport (PLAN.md #14).
+ * The WebSocket transport.
  *
  * Long-poll stays the default and the fallback. The socket exists for the
  * direction long-poll cannot do — the plugin pushing when nothing was asked of
@@ -102,7 +102,7 @@ describe("websocket transport", () => {
       await settle();
       assert.equal(bridge.writeEnabled, true);
 
-      // No field at all is OFF, never "unchanged" (AUDIT.md #24).
+      // No field at all is OFF, never "unchanged".
       ws.send(JSON.stringify({ type: "state" }));
       await settle();
       assert.equal(bridge.writeEnabled, false);

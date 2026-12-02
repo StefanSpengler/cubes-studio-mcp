@@ -3,7 +3,7 @@ import { luaJson } from "../registry.js";
 /**
  * Luau snippets shared by the generated tools: a ChangeHistoryService recording
  * wrapper and a colour parser. Extracted so every category file can reach them
- * without re-declaring the boilerplate (ARCHITECTURE-REVIEW.md A6).
+ * without re-declaring the boilerplate.
  */
 
 // Shared preamble snippet that opens a CHS recording, returns it so the

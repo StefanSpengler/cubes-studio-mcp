@@ -104,7 +104,7 @@ export async function loadProfile(
 
 /**
  * Caps on the append-only logs. Without these the file grows forever across
- * sessions (AUDIT.md #11). Oldest entries are dropped first.
+ * sessions. Oldest entries are dropped first.
  */
 const MAX_DECISIONS = 200;
 const MAX_KNOWN_ISSUES = 100;
@@ -146,7 +146,7 @@ export async function saveProfile(profile: ProjectProfile): Promise<void> {
  * Serializes load-mutate-save per placeId.
  *
  * The old version claimed in its own comment that concurrent writes serialized
- * here; nothing did, and ten parallel updates left one survivor (AUDIT.md #11).
+ * here; nothing did, and ten parallel updates left one survivor.
  * Each placeId now has a promise chain, so overlapping updates queue instead of
  * racing. The chain is keyed per place so unrelated places don't block.
  */

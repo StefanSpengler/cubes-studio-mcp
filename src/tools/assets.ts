@@ -38,14 +38,14 @@ function pathError(err: unknown, hint: string): Record<string, unknown> {
 }
 
 /**
- * Creator Store assets (PLAN.md #7).
+ * Creator Store assets.
  *
  * "Put a tree here" used to be impossible unless the agent already knew an asset
  * id, and it never does. Search and details are public endpoints and need no
  * credentials; only uploading needs an Open Cloud key.
  *
  * One file per Category value — the registry's own taxonomy names the file,
- * so there is never a question of where a new tool goes (A6).
+ * so there is never a question of where a new tool goes.
  */
 
 const TYPE_NAMES = Object.keys(ASSET_TYPES);

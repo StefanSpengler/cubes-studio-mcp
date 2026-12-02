@@ -1,7 +1,7 @@
 /**
  * The tool catalog has a size budget, and this test is the budget.
  *
- * PLAN.md #6. Every visible tool's schema is re-sent on every turn, so the
+ * Every visible tool's schema is re-sent on every turn, so the
  * catalog is a recurring per-turn cost, not a one-off. Progressive disclosure
  * used to hide most of it, but the tool set is grow-only now: over a long
  * session everything the agent has ever touched stays in `tools/list`. That
@@ -26,7 +26,7 @@ installFakeDump();
 /**
  * The catalog ceiling, derived rather than guessed.
  *
- * Grow-only (PLAN.md Part 1) trades fewer cache invalidations for a permanently
+ * Grow-only trades fewer cache invalidations for a permanently
  * bigger cached prefix. Which way that trade goes depends on how big the catalog
  * gets, so the ceiling is the point where the trade stops paying — not a round
  * number someone liked.
@@ -117,7 +117,7 @@ async function fullCatalog() {
   );
 }
 
-describe("catalog size budget (PLAN #6)", () => {
+describe("catalog size budget", () => {
   test("every tool is visible once it has been called", async () => {
     const { tools } = await fullCatalog();
     assert.equal(tools.length, ALL_TOOLS.length + CORE.size);

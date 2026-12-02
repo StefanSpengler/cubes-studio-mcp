@@ -1,5 +1,5 @@
 /**
- * Screenshots come from Studio first (PLAN.md #1).
+ * Screenshots come from Studio first.
  *
  * The OS path captures whatever pixels are on the screen inside Studio's window
  * rect, so anything sitting on top of Studio ends up in the shot instead. Asking
@@ -123,7 +123,7 @@ describe("screenshot routing", () => {
 
   test("the capture memo is per connection, not per process", async () => {
     // One Studio window with an old plugin must not suppress the Studio path for
-    // every other window (PLAN.md #11).
+    // every other window.
     const old = bridge();
     await shoot({}, old);
     await shoot({}, old);

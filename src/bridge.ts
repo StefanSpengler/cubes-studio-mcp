@@ -55,7 +55,7 @@ export interface BridgeDiagnosis {
  *
  * The token is mandatory by default. `CUBES_MCP_ALLOW_UNAUTHENTICATED=1` disables
  * check 1 only (2-4 still apply) for users running an older plugin; it logs a loud
- * warning because it re-opens the write-toggle forgery described in AUDIT.md #27.
+ * warning because it re-opens the write-toggle forgery described in SECURITY.md.
  */
 
 export { BridgeError };
@@ -67,7 +67,7 @@ export interface BridgeCommand {
   tool: string;
   args: Record<string, unknown>;
   /**
-   * Which Studio window this is for (PLAN.md #11). Undefined means "whoever
+   * Which Studio window this is for. Undefined means "whoever
    * asks first", which is what every command was before instances existed and
    * what every command still is when only one plugin is connected.
    */
@@ -111,11 +111,11 @@ const POLL_HOLD_MS = 25_000;
  * during normal idle long-polling, since lastSeen only updates when a poll arrives.
  */
 const HEARTBEAT_WINDOW_MS = 30_000;
-/** Max bytes accepted on any request body (AUDIT.md #4). */
+/** Max bytes accepted on any request body. */
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
-/** Max commands allowed to sit in the queue before we shed load (AUDIT.md #29). */
+/** Max commands allowed to sit in the queue before we shed load. */
 const MAX_QUEUE = 256;
-/** Bound on remembered timed-out command ids (AUDIT.md #18). */
+/** Bound on remembered timed-out command ids. */
 const CANCELLED_MAX = 1000;
 /**
  * How long a closed socket's in-flight commands wait for the plugin to come
@@ -358,12 +358,12 @@ export class StudioBridge implements StudioTransport {
    * Ids of commands we gave up on (timed out) but which may still be in flight in
    * Studio. A late /result for one is discarded rather than resolving a stale
    * promise. A Map (not Set + parallel array) so deletion also drops the entry
-   * from insertion order and the structure genuinely drains — AUDIT.md #18.
+   * from insertion order and the structure genuinely drains.
    */
   private readonly cancelled = new Map<string, true>();
   private lastSeen = 0;
   /**
-   * Connected Studio windows, by id (PLAN.md #11).
+   * Connected Studio windows, by id.
    *
    * One entry for a normal session. A plugin that sends no id (anything before
    * protocol 5) is recorded under a single default id and behaves exactly as it
@@ -431,7 +431,7 @@ export class StudioBridge implements StudioTransport {
   private readonly allowUnauthenticated: boolean;
 
   /**
-   * Read-only build (PLAN.md #13): `/rpc` refuses every write, whatever the
+   * Read-only build: `/rpc` refuses every write, whatever the
    * Studio panel's toggle says. The MCP surface has no write tools in this mode,
    * and `/rpc` is a second door into the same plugin — leaving it open would
    * make the guarantee meaningless.
@@ -445,8 +445,8 @@ export class StudioBridge implements StudioTransport {
    * the bridge sits BELOW the tool layer and must not import it. It used to be a
    * hardcoded Set here, which drifted: sixteen tools that `capabilities()` calls
    * read-only were refused by `/rpc`, including every docs lookup, and two
-   * entries named commands that are not tools at all. CLAUDE.md says capability
-   * is derived and never labelled; this was the last hand-maintained label.
+   * entries named commands that are not tools at all. Capability is derived and
+   * never labelled; this was the last hand-maintained label.
    */
   private readonly readOnlyCommands: ReadonlySet<string>;
 
@@ -523,7 +523,7 @@ export class StudioBridge implements StudioTransport {
   get writeEnabled(): boolean {
     // With the token off, the "Allow writes" toggle is whatever the last caller
     // said it was, and any local process can be that caller -- the write-toggle
-    // forgery AUDIT.md #27 describes, reproduced end to end during verification.
+    // forgery SECURITY.md describes, reproduced end to end during verification.
     // There is no way to authenticate the toggle without authenticating the
     // plugin, so the honest resolution is that the escape hatch buys reads only.
     const chosen = this.chosenWindow;
@@ -548,8 +548,7 @@ export class StudioBridge implements StudioTransport {
   /**
    * The most recent handshake, or null if nobody has polled. Informational only:
    * unlike the old sticky `protocolMismatch`, a bad handshake from some other
-   * poster can no longer block `send()` while a good plugin is connected
-   * (AUDIT.md #6).
+   * poster can no longer block `send()` while a good plugin is connected.
    */
   get handshake(): { protocol: number | null; ok: boolean; at: number } | null {
     return this.lastHandshake;
@@ -759,7 +758,7 @@ export class StudioBridge implements StudioTransport {
       this.httpServer.on("upgrade", (req, socket, head) => this.handleUpgrade(req, socket, head));
 
       // Reject only the startup attempt; later errors must be logged, not
-      // swallowed by a settled promise (AUDIT.md #23).
+      // swallowed by a settled promise.
       this.httpServer.once("error", (err) => {
         // Recorded BEFORE rejecting: index.ts catches this and starts the MCP
         // server anyway, so the failure has to survive the rejection to be
@@ -1014,7 +1013,7 @@ export class StudioBridge implements StudioTransport {
 
   /**
    * Hand a command to a live waiter, or queue it. Waiters whose socket died are
-   * skipped rather than silently swallowing the command (AUDIT.md #5).
+   * skipped rather than silently swallowing the command.
    */
   private dispatch(cmd: BridgeCommand): void {
     // A live socket takes it immediately: no queue, no waiting for a poll.
@@ -1127,7 +1126,7 @@ export class StudioBridge implements StudioTransport {
         this.instances.delete(this.socketInstance);
         this.socketInstance = DEFAULT_INSTANCE;
         // Deleting the instance above also drops its write toggle: writes must
-        // never outlive the plugin that authorised them (AUDIT.md #24).
+        // never outlive the plugin that authorised them.
       }
     });
     ws.on("error", () => {
@@ -1446,7 +1445,7 @@ export class StudioBridge implements StudioTransport {
       return;
     }
     // A missing field means "off", never "unchanged" — a reconnecting plugin must
-    // not inherit the previous session's toggle (AUDIT.md #24).
+    // not inherit the previous session's toggle.
     this.lastSeen = Date.now();
     const instance = this.noteInstance({
       id: body.value?.instanceId,
@@ -1492,7 +1491,7 @@ export class StudioBridge implements StudioTransport {
    * Write-class tools honour the user's "Allow writes" toggle. Classification is
    * deny-by-default against an explicit read-only list, so a tool name nobody
    * anticipated (`tune`, `character_teleport`, ...) is treated as a write rather
-   * than waved through — AUDIT.md #1.
+   * than waved through.
    */
   private async routeRpc(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const body = await readJson(req);
@@ -1573,7 +1572,7 @@ export class StudioBridge implements StudioTransport {
       const waiter = ((cmd: BridgeCommand | null) => {
         if (settled) return false;
         // The socket may have died while parked. Report failure so the caller
-        // re-dispatches instead of dropping the command (AUDIT.md #5).
+        // re-dispatches instead of dropping the command.
         if (res.destroyed || res.writableEnded) {
           finish();
           return false;
@@ -1659,9 +1658,9 @@ function headerString(req: IncomingMessage, name: string): string {
 /**
  * Read and parse a JSON body with a hard byte cap. Oversized bodies are refused
  * before they are buffered and the socket is destroyed, so a single large POST
- * can no longer take the process from 89MB to 538MB (AUDIT.md #4). Every route
+ * can no longer take the process from 89MB to 538MB. Every route
  * shares this, so malformed input is a structured 400 everywhere rather than a
- * raw parser error in a 500 (AUDIT.md #32).
+ * raw parser error in a 500.
  */
 function readJson(req: IncomingMessage, maxBytes = MAX_BODY_BYTES): Promise<JsonBody> {
   return new Promise((resolve) => {

@@ -15,7 +15,7 @@
 export type Channel = "eval" | "mutate" | "dispatch" | "local";
 
 /**
- * One connected Studio window (PLAN.md #11).
+ * One connected Studio window.
  *
  * Declared on the seam rather than in `bridge.ts` so a tool can read it without
  * depending on the concrete HTTP bridge — the same reason everything else above

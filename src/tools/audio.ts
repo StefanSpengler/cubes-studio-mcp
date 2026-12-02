@@ -5,7 +5,7 @@ import { beginUndo, endUndo } from "./_luau-helpers.js";
  * Sound playback.
  *
  * One file per Category value — the registry's own taxonomy names the file,
- * so there is never a question of where a new tool goes (A6).
+ * so there is never a question of where a new tool goes.
  */
 
 export const AUDIO_TOOLS: ToolEntry[] = [

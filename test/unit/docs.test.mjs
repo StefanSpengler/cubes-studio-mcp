@@ -1,5 +1,5 @@
 /**
- * The engine API reference (PLAN.md #4).
+ * The engine API reference.
  *
  * Everything here runs against a synthetic dump, never the network. The point of
  * these tools is that the agent stops guessing property names, so the things
@@ -407,7 +407,7 @@ describe("offline behaviour", () => {
 });
 
 /**
- * The version resolver (PLAN #4, reopened).
+ * The version resolver.
  *
  * `setup.rbxcdn.com/versionQTStudio` still answers, and still answers with a
  * hash whose dump parses — it is just frozen on a build with 682 classes where

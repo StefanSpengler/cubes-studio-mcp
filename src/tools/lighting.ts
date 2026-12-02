@@ -5,7 +5,7 @@ import { beginUndo, cancelUndo, endUndo, parseColorLua } from "./_luau-helpers.j
  * Sky, clouds and lighting configuration.
  *
  * One file per Category value — the registry's own taxonomy names the file,
- * so there is never a question of where a new tool goes (A6).
+ * so there is never a question of where a new tool goes.
  */
 
 export const LIGHTING_TOOLS: ToolEntry[] = [

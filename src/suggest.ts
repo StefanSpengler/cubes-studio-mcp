@@ -173,7 +173,7 @@ export function suggestNext(tool: string, _args: unknown, payload: unknown): Nex
     case "snapshot":
       // The handler returns { name, path, instanceCount, capturedAt }. Reading
       // `p.snapshot`/`p.snapshotId` produced an empty args object, so the
-      // "one-click follow-up" was unusable (AUDIT.md #19).
+      // "one-click follow-up" was unusable.
       if (p.name) {
         out.push({
           call: "diff",

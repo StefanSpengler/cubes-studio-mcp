@@ -21,7 +21,7 @@ import { CLOUD_TOOLS } from "./cloud.js";
  *
  * Tools used to live in two files named by WAVE ("seed", "pro") rather than by
  * domain, so a 2,101-line seed.ts was the default dumping ground and nobody could
- * tell where a new tool belonged (ARCHITECTURE-REVIEW.md A6). The layout now
+ * tell where a new tool belonged. The layout now
  * mirrors the Category union in registry.ts.
  */
 export const ALL_TOOLS: ToolEntry[] = [

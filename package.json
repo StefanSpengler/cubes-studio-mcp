@@ -1,11 +1,11 @@
 {
-  "name": "cubes-roblox-mcp",
-  "version": "0.2.0",
+  "name": "cubes-studio-mcp",
+  "version": "0.3.0",
   "type": "module",
-  "description": "An MCP server for Roblox Studio: progressive tool disclosure, a derived write gate, and the engine API reference built in.",
+  "description": "Lets AI agents build, script and playtest in Roblox Studio on their own.",
   "bin": {
-    "cubes-roblox-mcp": "dist/index.js",
-    "cubes-roblox-mcp-inspector": "dist/inspector.js"
+    "cubes-studio-mcp": "dist/index.js",
+    "cubes-studio-mcp-inspector": "dist/inspector.js"
   },
   "scripts": {
     "build": "tsc",
@@ -40,12 +40,12 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/thiscube/cubes-roblox-mcp.git"
+    "url": "git+https://github.com/StefanSpengler/cubes-studio-mcp.git"
   },
   "bugs": {
-    "url": "https://github.com/thiscube/cubes-roblox-mcp/issues"
+    "url": "https://github.com/StefanSpengler/cubes-studio-mcp/issues"
   },
-  "homepage": "https://github.com/thiscube/cubes-roblox-mcp#readme",
+  "homepage": "https://github.com/StefanSpengler/cubes-studio-mcp#readme",
   "keywords": [
     "mcp",
     "model-context-protocol",
@@ -59,9 +59,7 @@
     "plugin/CubesMCP.rbxmx",
     "docs",
     "README.md",
-    "SECURITY.md",
-    "CLAUDE.md",
-    "PLAN.md"
+    "SECURITY.md"
   ],
   "publishConfig": {
     "access": "public"

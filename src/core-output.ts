@@ -1,5 +1,5 @@
 /**
- * Declared result shapes for the five always-visible core tools (PLAN.md #5).
+ * Declared result shapes for the five always-visible core tools.
  *
  * Kept out of `output-schema.ts` because these are hand-written against the
  * handlers in `server.ts` and `vision.ts`, and the test suite calls each one and
@@ -80,7 +80,7 @@ export const CORE_OUTPUT_SCHEMAS: Record<string, JsonSchema> = {
    */
   mutate: objectResult({
     applied: {},
-    // `changes` is the documented contract (DESIGN.md "Diff response") and the
+    // `changes` is the documented contract (docs/DESIGN.md "Diff response") and the
     // field `suggestNext`, `applyAutoUnlock` and the history summary all read.
     // `results` is listed because the earlier schema named it and a plugin may
     // still send it — but it came from this repo's own test fixture, not from the

@@ -1,5 +1,5 @@
 /**
- * The Roblox engine API reference (PLAN.md #4).
+ * The Roblox engine API reference.
  *
  * WHY THIS EXISTS
  * ---------------
@@ -27,7 +27,7 @@
  * filter; VirtualInputManager (RobloxScriptSecurity) is present in both.
  *
  * That silence cost real work. Reading the short dump produced two confident and
- * wrong conclusions in PLAN.md of the form "X is absent from the API dump,
+ * wrong conclusions of the form "X is absent from the API dump,
  * therefore X does not exist" — about exactly the Studio surface this MCP is
  * built on. A thin dump does not fail; it answers "no such class", which reads
  * like an answer. So the version source is recorded in the cache and reported on

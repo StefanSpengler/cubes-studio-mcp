@@ -1,5 +1,5 @@
 /**
- * Roblox asset lookup (PLAN.md #7).
+ * Roblox asset lookup.
  *
  * Without this, "put a tree here" is impossible unless the agent already knows
  * an asset id — and it never does. Everything here is read-only HTTP against

@@ -189,7 +189,7 @@ async function waitForStudio(client, maxTries = 16) {
 async function runSuite(client) {
   section("handshake");
   const init = await client.initialize();
-  check("initialize returns serverInfo", init?.serverInfo?.name === "cubes-roblox-mcp", init?.serverInfo);
+  check("initialize returns serverInfo", init?.serverInfo?.name === "cubes-studio-mcp", init?.serverInfo);
 
   section("discovery");
   const tools = (await client.request("tools/list")).tools ?? [];

@@ -1,8 +1,8 @@
 /**
  * Server tests driven through a FAKE transport.
  *
- * This file is the proof that ARCHITECTURE-REVIEW.md A3 is fixed: the whole tool
- * layer now runs with no port, no HTTP, and no Studio. Before the seam existed,
+ * This file is the proof that the transport seam holds: the whole tool
+ * layer runs with no port, no HTTP, and no Studio. Before the seam existed,
  * every one of these needed a real socket and a stub plugin.
  */
 import { test, describe } from "node:test";

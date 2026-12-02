@@ -1,5 +1,5 @@
 /**
- * Profile persistence: concurrency, atomicity, and growth caps (AUDIT.md #11).
+ * Profile persistence: concurrency, atomicity, and growth caps.
  *
  * Writes go to a throwaway directory so the developer's real ~/.cubesmcp is
  * untouched. This used to override HOME, which silently stopped working:

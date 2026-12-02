@@ -56,7 +56,7 @@ const REF_TOKEN = /^[a-z]+\d+$/;
 /**
  * Reduce a target to the service name it would delete, or null.
  *
- * Handles the spellings the old exact-match check missed (AUDIT.md #17):
+ * Handles the spellings the old exact-match check missed:
  * `game.Workspace`, `Workspace`, `workspace`, and any casing of either. A
  * multi-segment path below a service (`Workspace.Lobby`) is NOT nuclear — it
  * deletes a child, which is merely `hard`.
@@ -122,7 +122,7 @@ function classifyOp(op: Op): { level: DestructivenessLevel; uncertain: boolean }
   const verb = typeof op.op === "string" ? op.op : "";
   if (!KNOWN_OPS.has(verb)) {
     // Fail closed. A verb the schema doesn't list may still be understood by a
-    // newer plugin, and we must not wave it through unconfirmed (AUDIT.md #16).
+    // newer plugin, and we must not wave it through unconfirmed.
     return { level: "hard", uncertain: true };
   }
   if (verb === "create") return { level: "none", uncertain: false };

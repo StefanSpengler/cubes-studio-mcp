@@ -1,5 +1,5 @@
 /**
- * Every tool, exercised (PLAN.md #12).
+ * Every tool, exercised.
  *
  * Thirteen of the tool files had no test of their own. Writing a bespoke suite
  * per file would take a long time and still miss the class of bug that actually
