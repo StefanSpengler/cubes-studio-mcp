@@ -23,6 +23,8 @@ npm install
 npm run setup
 ```
 
+Then go on with step 2. Your client and Studio keep the old version until you restart them in step 3.
+
 ## 2. Add it to your client
 
 ### Claude Code
@@ -99,7 +101,7 @@ You can have several sessions open at once. The first one holds the port and sha
 
 ## Other ways to run it
 
-**Read-only.** `dist/inspector.js` is the same server without any tool that can change your place. Add it like the normal one:
+**Read-only.** `dist/inspector.js` is the same server without any tool that can change your place. Use it instead of the normal one. If both run at the same time, the one that started first holds the port, and when that's the read-only one, the other can't change anything either.
 
 ```bash
 claude mcp add cubes-studio-mcp-ro -s user -- node "/absolute/path/to/cubes-studio-mcp/dist/inspector.js"

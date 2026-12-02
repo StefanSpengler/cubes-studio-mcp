@@ -81,8 +81,9 @@ and a call is refused until it does, so one window's toggle never authorises a
 write that lands in another.
 
 Whether a tool is write-class is **derived from how it reaches Studio**, not from
-a label someone remembered to type. This matters here because the one time it was labelled rather than derived, `script_edit` overwrote script
-source with the toggle off.
+a label someone remembered to type. This matters here because the one time it was
+labelled rather than derived, `script_edit` overwrote script source with the
+toggle off.
 
 Destructive batches — deleting instances, overwriting script source — need
 `confirm: true` on top of the toggle. When the client supports MCP elicitation

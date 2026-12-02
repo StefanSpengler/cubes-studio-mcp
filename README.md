@@ -19,7 +19,7 @@ When it's done, your camera and selection go back to where you had them.
 
 ## Quick start
 
-You need Node.js 18 or newer, git and Roblox Studio, on Windows or macOS.
+You need Node.js 18 or newer, git and Roblox Studio, on Windows or macOS. If you already have it, also under its old name `cubes-roblox`, use the update steps in [docs/SETUP.md](docs/SETUP.md).
 
 ```bash
 git clone https://github.com/StefanSpengler/cubes-studio-mcp.git
@@ -40,7 +40,7 @@ Then restart Studio, open a place, start a new session in your client, and check
 npm run doctor
 ```
 
-Other clients, updating and errors are in [docs/SETUP.md](docs/SETUP.md). If you're an AI agent setting this up, follow that file from top to bottom.
+Other clients and errors are in [docs/SETUP.md](docs/SETUP.md) too. If you're an AI agent setting this up, follow that file from top to bottom.
 
 ## A real run
 
