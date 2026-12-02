@@ -5,7 +5,7 @@ import { beginUndo, endUndo } from "./_luau-helpers.js";
  * Animation playback and tweening.
  *
  * One file per Category value — the registry's own taxonomy names the file,
- * so there is never a question of where a new tool goes (A6).
+ * so there is never a question of where a new tool goes.
  */
 
 export const ANIMATION_TOOLS: ToolEntry[] = [

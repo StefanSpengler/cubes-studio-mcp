@@ -19,7 +19,7 @@ import type { SessionMemory } from "./memory.js";
  * boolean someone remembers to type. `evalTool` ships generated Luau down the same
  * channel `run_code` uses, so it can do anything `run_code` can — regardless of what
  * its author wrote in the metadata. The old `write: meta.write ?? false` default was
- * wrong on six tools (AUDIT.md #2).
+ * wrong on six tools.
  *
  * So: every constructor stamps a `channel`, and `capabilities()` derives the rest.
  * The default is deny — a tool is write-class unless it explicitly opts out with
@@ -50,7 +50,7 @@ export type Category =
 export interface ToolContext {
   /**
    * The Studio transport. Typed as the interface, not the concrete HTTP bridge,
-   * so every tool is unit-testable against a fake (ARCHITECTURE-REVIEW.md A3).
+   * so every tool is unit-testable against a fake.
    */
   bridge: StudioTransport;
   memory: SessionMemory;
@@ -163,7 +163,7 @@ export interface ToolEntry {
    * How long this tool may block Studio, in ms, given its arguments. Yielding
    * tools (wait_until, logs_wait_for, step_frames) can legitimately hold the
    * bridge for ~25s against a 30s default, leaving almost no headroom for the
-   * round trip (AUDIT.md #22). Declaring the budget lets the caller's timeout
+   * round trip. Declaring the budget lets the caller's timeout
    * scale instead of racing it.
    */
   yieldBudgetMs?: (args: any) => number;
@@ -560,7 +560,7 @@ export function localTool(
  * Do NOT use JSON.stringify twice for this. JSON escapes control characters as
  * `\uXXXX`, which Luau rejects — it wants `\u{XXXX}` — so a single stray control
  * byte anywhere in a tool argument produced Luau that would not compile, surfacing
- * as an opaque `compile_error` (AUDIT.md #12).
+ * as an opaque `compile_error`.
  *
  * Instead we emit a byte-exact Lua literal: printable ASCII verbatim, everything
  * else as a zero-padded `\ddd` decimal escape. Lua strings are byte strings, so

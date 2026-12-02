@@ -1,5 +1,5 @@
 /**
- * Declared result shapes for the five always-visible core tools (PLAN.md #5).
+ * Declared result shapes for the five always-visible core tools.
  *
  * Kept out of `output-schema.ts` because these are hand-written against the
  * handlers in `server.ts` and `vision.ts`, and the test suite calls each one and

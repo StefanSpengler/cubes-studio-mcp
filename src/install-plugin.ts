@@ -1,5 +1,5 @@
 /**
- * Installing the Studio plugin (PLAN.md #3).
+ * Installing the Studio plugin.
  *
  * `npm run setup` ends here. It puts the plugin model that ships in this repo,
  * `plugin/CubesMCP.rbxmx` (built from `plugin/src` with Rojo), into Studio's

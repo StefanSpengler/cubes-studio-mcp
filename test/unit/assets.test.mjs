@@ -1,5 +1,5 @@
 /**
- * Creator Store assets (PLAN.md #7).
+ * Creator Store assets.
  *
  * Network is stubbed throughout — a unit test that only passes when Roblox's
  * endpoints are up is not a unit test. What is worth testing here is the safety

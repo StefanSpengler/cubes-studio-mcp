@@ -431,7 +431,7 @@ describe("write gate: behaviour, not labels", () => {
   });
 
   test("the /rpc allowlist is derived, and in the right namespace", async () => {
-    // CLAUDE.md: capability is derived and never labelled. But /rpc queues a
+    // Capability is derived and never labelled. But /rpc queues a
     // command straight to the plugin, so it speaks the PLUGIN COMMAND
     // namespace. Deriving tool NAMES put 14 inert entries in the list and left
     // out `capture`, so a read-only build could not screenshot over /rpc.

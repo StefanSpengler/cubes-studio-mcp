@@ -1,5 +1,5 @@
 /**
- * Several Studio windows, one server (PLAN.md #11).
+ * Several Studio windows, one server.
  *
  * What is testable without Studio is the server half: that a window is recorded,
  * that a command reaches only the window it is for, that several windows are

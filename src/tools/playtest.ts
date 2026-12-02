@@ -6,7 +6,7 @@ import { objectResult } from "../output-schema.js";
  * Driving and observing a running playtest.
  *
  * One file per Category value — the registry's own taxonomy names the file,
- * so there is never a question of where a new tool goes (A6).
+ * so there is never a question of where a new tool goes.
  */
 
 /**

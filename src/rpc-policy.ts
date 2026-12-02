@@ -2,8 +2,8 @@
  * Which commands `/rpc` may run without write mode.
  *
  * Derived from `capabilities()`, never hand-listed. The bridge used to carry a
- * hardcoded Set of eight names, which drifted exactly the way CLAUDE.md says
- * hand-maintained capability labels always do.
+ * hardcoded Set of eight names, which drifted the way hand-maintained capability
+ * labels always do.
  *
  * THE NAMESPACE IS THE WHOLE POINT
  * --------------------------------

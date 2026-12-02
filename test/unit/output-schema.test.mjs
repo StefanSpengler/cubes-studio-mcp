@@ -1,5 +1,5 @@
 /**
- * Declared result shapes have to be true (PLAN.md #5).
+ * Declared result shapes have to be true.
  *
  * A tool that declares an `outputSchema` and then returns something else is
  * worse than a tool that declares nothing: a validating client rejects the
@@ -134,7 +134,7 @@ const SAMPLE_ARGS = {
   profile_update: { genre: "obby" },
 };
 
-describe("declared result shapes (PLAN #5)", () => {
+describe("declared result shapes", () => {
   test("every tool in tools/list declares an outputSchema", async () => {
     const h = harness();
     for (const t of ALL_TOOLS) await h.call(t.name, SAMPLE_ARGS[t.name] ?? {});

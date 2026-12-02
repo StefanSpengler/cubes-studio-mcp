@@ -1,5 +1,5 @@
 /**
- * The modules that had no test of their own (PLAN.md #12).
+ * The modules that had no test of their own.
  *
  * `paths`, `sourcemap` and `suggest` are all small, all pure enough to test
  * directly, and all load-bearing: paths decides where the user's files go,

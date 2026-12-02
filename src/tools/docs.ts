@@ -3,7 +3,7 @@ import { getApiDocs, type ApiMember, type DocsStatus, type ResolvedMember } from
 import { objectResult } from "../output-schema.js";
 
 /**
- * Engine API reference (PLAN.md #4).
+ * Engine API reference.
  *
  * The agent used to guess property names, value types and enum members, get them
  * wrong, and spend a Studio round trip plus a model turn discovering it. These
@@ -12,7 +12,7 @@ import { objectResult } from "../output-schema.js";
  * be asked of Studio itself.
  *
  * One file per Category value — the registry's own taxonomy names the file,
- * so there is never a question of where a new tool goes (A6).
+ * so there is never a question of where a new tool goes.
  */
 
 /** Results per response. The whole point is to be cheaper than a failed call. */

@@ -1,5 +1,5 @@
 /**
- * Bridge fixes from BUGHUNT-2026-10-26: IPv6 loopback Host, the token-home
+ * Bridge fixes: IPv6 loopback Host, the token-home
  * refusal rule, and the per-window write toggle.
  */
 import { test, describe } from "node:test";

@@ -26,7 +26,7 @@ const PROJECT_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
  * This used to point at `<root>/roblox`, a directory .gitignore excludes and git has
  * never tracked. Node fails the spawn on a missing cwd BEFORE it looks for the binary,
  * so inline lint could never run for anyone who cloned this repo, and failed silently
- * as "lint unavailable" (AUDIT.md #7). Defaults to the project root; point
+ * as "lint unavailable". Defaults to the project root; point
  * CUBES_MCP_LINT_CWD at wherever your selene.toml lives.
  */
 const LINT_CWD = process.env.CUBES_MCP_LINT_CWD || PROJECT_ROOT;
@@ -199,7 +199,7 @@ function lineFromOffset(source: string, offset: number): number {
 
 /**
  * Probe whether selene can actually run, so the server can say so ONCE at
- * startup instead of degrading silently on every mutate (AUDIT.md #7).
+ * startup instead of degrading silently on every mutate.
  */
 export async function lintAvailable(): Promise<{ ok: boolean; reason?: string }> {
   const probe = await lintLuau("local _cubes_mcp_probe = 1\n");

@@ -8,7 +8,7 @@ import { objectResult } from "../output-schema.js";
  * Server-side memory: profiles, macros, snapshots, undo.
  *
  * One file per Category value — the registry's own taxonomy names the file,
- * so there is never a question of where a new tool goes (A6).
+ * so there is never a question of where a new tool goes.
  */
 
 export const SESSION_TOOLS: ToolEntry[] = [

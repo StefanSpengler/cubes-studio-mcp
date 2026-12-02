@@ -4,7 +4,7 @@
  * The two halves are installed separately (the plugin into Studio, the server into
  * the MCP client), so they CANNOT be assumed to upgrade in lockstep. An exact-equality check made
  * every release a flag day: bump the constant and every user on the previous
- * plugin is locked out until they rebuild (ARCHITECTURE-REVIEW.md A5).
+ * plugin is locked out until they rebuild.
  *
  * Instead the server accepts a RANGE. A plugin is compatible if it reports a
  * protocol between MIN_PROTOCOL_VERSION and MAX_PROTOCOL_VERSION inclusive.

@@ -1,10 +1,10 @@
 /**
- * The regression test for ARCHITECTURE-REVIEW.md A1.
+ * The regression test for the `__MCP` contract.
  *
  * Generated Luau is still built from template strings, but the `__MCP` surface it
  * calls is now declared in one place, and this test fails the build if a template
  * calls something undeclared or if the surface advertised to the model drifts from
- * the surface that exists. That is the specific failure A1 described: rename a
+ * the surface that exists. That is the specific failure it guards: rename a
  * helper, miss a template, discover it at runtime inside Studio as an opaque error.
  */
 import { test, describe } from "node:test";
@@ -28,7 +28,7 @@ async function toolSources() {
   return out;
 }
 
-describe("__MCP contract (A1)", () => {
+describe("__MCP contract", () => {
   test("every __MCP helper a template calls is declared", async () => {
     const unknown = [];
     for (const { file, text } of await toolSources()) {

@@ -4,7 +4,7 @@ import { type ToolEntry, evalTool, luaJson } from "../registry.js";
  * Visual debugging overlays and error introspection.
  *
  * One file per Category value — the registry's own taxonomy names the file,
- * so there is never a question of where a new tool goes (A6).
+ * so there is never a question of where a new tool goes.
  */
 
 export const DEBUG_TOOLS: ToolEntry[] = [
@@ -482,7 +482,7 @@ return result
 ];
 
 /**
- * Non-pausing breakpoints (PLAN.md #9).
+ * Non-pausing breakpoints.
  *
  * Checked against the API dump before writing a line of Luau: every member of
  * `ScriptDebugger` and `DebuggerBreakpoint` is `Security: None`, and

@@ -59,9 +59,7 @@
     "plugin/CubesMCP.rbxmx",
     "docs",
     "README.md",
-    "SECURITY.md",
-    "CLAUDE.md",
-    "PLAN.md"
+    "SECURITY.md"
   ],
   "publishConfig": {
     "access": "public"

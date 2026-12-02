@@ -2,7 +2,7 @@ import { type ToolEntry, evalTool, luaJson } from "../registry.js";
 import { objectResult } from "../output-schema.js";
 
 /**
- * Performance and memory (PLAN.md #8).
+ * Performance and memory.
  *
  * Every `Stats` member these tools call is `Security: None` in the API dump, so
  * this is reachable from generated Luau with no plugin change — checked rather
@@ -12,10 +12,10 @@ import { objectResult } from "../output-schema.js";
  *
  * The two profilers the competitor ships are NOT here. `capture_micro_profiler`
  * bundles LibMP into the plugin, and there is no `ScriptProfiler` class in the
- * dump at all. Both are plugin-side work; see PLAN.md.
+ * dump at all. Both are plugin-side work.
  *
  * One file per Category value — the registry's own taxonomy names the file,
- * so there is never a question of where a new tool goes (A6).
+ * so there is never a question of where a new tool goes.
  */
 
 export const PERF_TOOLS: ToolEntry[] = [

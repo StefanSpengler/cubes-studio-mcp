@@ -32,7 +32,7 @@ function versionsOf(index: HistoryEntry[], target: string): { path: string; vers
  * Reading, searching and patching LuaSourceContainers.
  *
  * One file per Category value — the registry's own taxonomy names the file,
- * so there is never a question of where a new tool goes (A6).
+ * so there is never a question of where a new tool goes.
  */
 
 export const SCRIPTS_TOOLS: ToolEntry[] = [

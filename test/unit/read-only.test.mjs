@@ -1,5 +1,5 @@
 /**
- * The read-only build (PLAN.md #13).
+ * The read-only build.
  *
  * The promise is stronger than "writes are gated": in this mode the write tools
  * are not in the process. There is no toggle to flip, no gate to get wrong, and

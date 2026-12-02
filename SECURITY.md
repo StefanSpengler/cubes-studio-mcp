@@ -6,7 +6,7 @@ everything below follows from it.
 
 ## Reporting a problem
 
-Open an issue at https://github.com/thiscube/cubes-roblox-mcp/issues. If it is
+Open an issue at https://github.com/StefanSpengler/cubes-studio-mcp/issues. If it is
 something that should not be public first, say so in the issue without the
 details and we will find somewhere better to talk.
 
@@ -81,8 +81,7 @@ and a call is refused until it does, so one window's toggle never authorises a
 write that lands in another.
 
 Whether a tool is write-class is **derived from how it reaches Studio**, not from
-a label someone remembered to type. See CLAUDE.md. This matters here because the
-one time it was labelled rather than derived, `script_edit` overwrote script
+a label someone remembered to type. This matters here because the one time it was labelled rather than derived, `script_edit` overwrote script
 source with the toggle off.
 
 Destructive batches — deleting instances, overwriting script source — need

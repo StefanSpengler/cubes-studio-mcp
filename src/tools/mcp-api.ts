@@ -3,7 +3,7 @@
  *
  * Every generated Luau template calls into a `__MCP` helper table that the Studio
  * plugin injects into the eval sandbox. That table was used 83 times across this
- * repo and declared in exactly zero places (ARCHITECTURE-REVIEW.md A1) — so
+ * repo and declared in exactly zero places — so
  * renaming a helper meant grepping 33 template literals with nothing to catch a
  * miss, and the drift was already real: `run_code`'s description advertised ten
  * helpers while the templates exercised six.

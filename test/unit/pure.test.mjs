@@ -4,7 +4,7 @@
  * Before the transport seam existed, none of this was testable — exercising any
  * part of the server meant binding 127.0.0.1 and writing a fake plugin that spoke
  * the long-poll protocol. These are the regression tests for the defects that
- * shipped because nothing could check them (AUDIT.md #21).
+ * shipped because nothing could check them.
  */
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
@@ -101,7 +101,7 @@ describe("safety: destructiveness classification", () => {
 // ---------------------------------------------------------------- luaJson #12
 
 describe("luaJson: Luau-safe encoding", () => {
-  // NOTE: AUDIT.md #12 claimed a \\uXXXX escape here broke Luau parsing. That was a
+  // NOTE: an audit claimed a \\uXXXX escape here broke Luau parsing. That was a
   // FALSE POSITIVE — the escape is always preceded by a doubled backslash, which
   // Lua reads as a literal backslash, leaving valid JSON for JSONDecode. What
   // actually matters is the round trip, so that is what we assert.

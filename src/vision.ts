@@ -11,7 +11,7 @@ import { stateDir } from "./paths.js";
  * Vision / observation tools.
  *
  * `screenshot` prefers to ask STUDIO for the pixels and falls back to the host
- * OS (PLAN.md #1). The plugin path uses `StudioCaptureService`, which hands back
+ * OS. The plugin path uses `StudioCaptureService`, which hands back
  * the framebuffer directly — so it cannot capture a window sitting on top of
  * Studio, which the OS path can and does. The OS path is still needed, because
  * `StudioCaptureService` is FFlag-gated and not present in every Studio build.
@@ -20,8 +20,7 @@ import { stateDir } from "./paths.js";
  * OS screen-capture tool, base64-encodes the PNG, and returns it via the
  * `__mcpContent` escape hatch so the agent can SEE the result inline.
  *
- * Three things this file has to get right, all of which it previously got wrong
- * (AUDIT.md #3 and #15):
+ * Three things this file has to get right, all of which it previously got wrong:
  *
  *   1. Never interpolate caller input into a shell script. `insets` is declared as
  *      a number in the JSON Schema, but the MCP SDK does not validate arguments, so
@@ -64,7 +63,7 @@ export type CaptureSource = "auto" | "studio" | "os";
  *
  * Keyed by the transport, not stored in a module variable, because "this plugin
  * has no capture handler" is a fact about a CONNECTION, not about this process.
- * With one Studio window the difference is invisible; with several (PLAN.md #11)
+ * With one Studio window the difference is invisible; with several
  * one old plugin would otherwise suppress the Studio path for every other window
  * for a minute. A WeakMap so a dead transport takes its entry with it.
  */
@@ -596,7 +595,7 @@ export const screenshotTool: ToolEntry = {
       };
     } finally {
       // Always clean up. The old code only unlinked on failure, so every
-      // successful capture leaked a PNG into the temp dir forever (AUDIT.md #15).
+      // successful capture leaked a PNG into the temp dir forever.
       await cleanup();
     }
   },

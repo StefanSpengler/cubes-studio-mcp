@@ -10,7 +10,7 @@
 export const CORE_TOOLS = ["search_tools", "read", "screenshot", "mutate", "run_code"] as const;
 
 /**
- * The core surface of a read-only build (PLAN.md #13).
+ * The core surface of a read-only build.
  *
  * `mutate` and `run_code` are not gated here, they are ABSENT. A read-only
  * install should not be talkable into writing, and the surest way to guarantee
@@ -52,8 +52,7 @@ export interface UnlockResult {
  *
  * The first is correctness. Three call sites mutated the same Set with nobody
  * arbitrating, so `search_tools` could report twelve tools while `tools/list`
- * carried eight, and the tools it dropped were the highest-ranked ones
- * (AUDIT.md #8, ARCHITECTURE-REVIEW.md A4).
+ * carried eight, and the tools it dropped were the highest-ranked ones.
  *
  * The second is cost, and it is the reason eviction is gone rather than fixed.
  * `tools` renders first in the prompt-cache prefix, so any change to the tool
@@ -150,7 +149,7 @@ export class ToolSet {
  *
  * This used to be cached on first use and never refreshed, so opening a different
  * place without restarting the server sent every profile write to the old PlaceId
- * for the rest of the session (ARCHITECTURE-REVIEW.md A4). It now expires, and the
+ * for the rest of the session. It now expires, and the
  * server invalidates it whenever the plugin reconnects.
  */
 export class PlaceContextCache {

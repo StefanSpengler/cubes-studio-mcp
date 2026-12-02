@@ -1,5 +1,5 @@
 /**
- * Declared result shapes (PLAN.md #5).
+ * Declared result shapes.
  *
  * Every tool in `tools/list` carries an `outputSchema`, and every result carries
  * `structuredContent` that validates against it. Before this, everything came

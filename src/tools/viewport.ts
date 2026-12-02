@@ -4,7 +4,7 @@ import { type ToolEntry, dispatchTool } from "../registry.js";
  * Viewport capture and spatial queries.
  *
  * One file per Category value — the registry's own taxonomy names the file,
- * so there is never a question of where a new tool goes (A6).
+ * so there is never a question of where a new tool goes.
  */
 
 export const VIEWPORT_TOOLS: ToolEntry[] = [

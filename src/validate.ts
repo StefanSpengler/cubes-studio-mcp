@@ -4,8 +4,8 @@
  * The low-level MCP `Server` does NOT check `arguments` against a tool's declared
  * `inputSchema` — it hands them through untouched. Every handler in this project
  * then did a bare cast. That is what let a string reach a field declared
- * `type: "number"` and land inside a PowerShell script (AUDIT.md #3), and what let
- * `instance_duplicate` take an unbounded `count` (AUDIT.md #14).
+ * `type: "number"` and land inside a PowerShell script, and what let
+ * `instance_duplicate` take an unbounded `count`.
  *
  * This covers the subset of JSON Schema the tool definitions actually use:
  * type, enum, required, properties, items, oneOf, minimum/maximum. It is

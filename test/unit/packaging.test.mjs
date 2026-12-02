@@ -1,5 +1,5 @@
 /**
- * Packaging and the plugin installer (PLAN.md #3).
+ * Packaging and the plugin installer.
  *
  * Getting set up is the step that loses people. `npm run setup` installs the
  * plugin model that ships in plugin/, removes older copies, and bakes the bridge

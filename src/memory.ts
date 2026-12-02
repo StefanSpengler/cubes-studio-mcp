@@ -49,7 +49,7 @@ const HISTORY_HIGH_WATER = HISTORY_CAP + HISTORY_TRIM_BATCH;
  * Max serialized bytes of `args` kept per history entry.
  *
  * The cap used to be on entry COUNT only, so 200 entries each holding a whole
- * script's Source sat resident for the life of the process (AUDIT.md #26). Large
+ * script's Source sat resident for the life of the process. Large
  * values are replaced with a marker that records the original size, which keeps
  * the log readable and macro capture working for ordinary op batches.
  */
@@ -98,7 +98,7 @@ export class SessionMemory {
 
   record(entry: HistoryEntry): void {
     // Bound by bytes as well as by count, so a run of script writes can't pin
-    // 200 whole source files in memory (AUDIT.md #26).
+    // 200 whole source files in memory.
     this.history.push({ ...entry, args: truncateArgs(entry.args) });
     if (this.history.length > HISTORY_HIGH_WATER) {
       this.history.splice(0, HISTORY_TRIM_BATCH);

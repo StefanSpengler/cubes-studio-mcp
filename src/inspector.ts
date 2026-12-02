@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * The read-only entry point (PLAN.md #13, #3).
+ * The read-only entry point.
  *
  * `cubes-roblox-mcp-inspector` is the same server with `--read-only` forced on,
  * so a user can *install* the safe edition rather than remembering a flag. The
