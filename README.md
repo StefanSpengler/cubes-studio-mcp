@@ -17,6 +17,42 @@ With it, an agent can:
 
 When it's done, your camera and selection go back to where you had them.
 
+## Quick start
+
+You need Node.js 18 or newer, git and Roblox Studio, on Windows or macOS.
+
+```bash
+git clone https://github.com/StefanSpengler/cubes-studio-mcp.git
+cd cubes-studio-mcp
+npm install
+npm run setup
+```
+
+`npm run setup` installs the Studio plugin and prints the command that adds the server to your client. For Claude Code it looks like this:
+
+```bash
+claude mcp add cubes-studio-mcp -s user -- node "/absolute/path/to/cubes-studio-mcp/dist/index.js"
+```
+
+Then restart Studio, open a place, start a new session in your client, and check it:
+
+```bash
+npm run doctor
+```
+
+Other clients, updating and errors are in [docs/SETUP.md](docs/SETUP.md). If you're an AI agent setting this up, follow that file from top to bottom.
+
+## A real run
+
+In August 2026 I asked Claude to design a hypercar from real references, step by step, with parts that don't overlap or flicker. It took 35 minutes and 33 tool calls.
+
+1. It read the place and measured the character standing there, so the seats and the steering wheel would fit it.
+2. It looked up real cars and used the Koenigsegg Jesko for the size.
+3. It built the car in ten sections: frame, suspension, wheels, sides, top, windows, engine, interior, wing and details. The finished model has 1,696 objects in it.
+4. Then it tested its own work with a script. Among the 321 straight blocks in the car, 52 pairs shared a face, and that flickers in game. After three rounds of fixes there were 0.
+
+Three of its scripts crashed on the way. Each time it read the error, fixed the script and went on.
+
 ## How it works
 
 <picture>
@@ -53,33 +89,6 @@ Two limits: if your client can't ask you, the agent has to confirm the batch its
 
 The server only listens on your own computer and needs a token. There's also a read-only version where the write tools don't exist at all. The details, and what this does not protect you from, are in [SECURITY.md](SECURITY.md).
 
-## Setup
-
-You need Node.js 18 or newer, git and Roblox Studio, on Windows or macOS.
-
-```bash
-git clone https://github.com/StefanSpengler/cubes-studio-mcp.git
-cd cubes-studio-mcp
-npm install
-npm run setup
-```
-
-`npm run setup` installs the Studio plugin and prints the command that adds the server to your client. For Claude Code it looks like this:
-
-```bash
-claude mcp add cubes-roblox -s user -- node "/absolute/path/to/cubes-studio-mcp/dist/index.js"
-```
-
-Then restart Studio, open a place, start a new session in your client, and check it:
-
-```bash
-npm run doctor
-```
-
-Every line should say `OK`. Other clients, updating and fixing errors are in [docs/SETUP.md](docs/SETUP.md).
-
-**If you're an AI agent setting this up**, follow [docs/SETUP.md](docs/SETUP.md) from top to bottom.
-
 ## License
 
-MIT
+[MIT](LICENSE)

@@ -125,8 +125,8 @@ describe("read-only build: the MCP surface", () => {
   });
 
   test("it identifies itself differently, so a client can tell which build it got", () => {
-    assert.equal(harness(true).name, "cubes-roblox-mcp-inspector");
-    assert.equal(harness(false).name, "cubes-roblox-mcp");
+    assert.equal(harness(true).name, "cubes-studio-mcp-inspector");
+    assert.equal(harness(false).name, "cubes-studio-mcp");
   });
 
   test("CUBES_MCP_READ_ONLY selects the build when no option is passed", async () => {

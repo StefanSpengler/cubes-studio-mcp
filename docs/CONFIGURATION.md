@@ -28,9 +28,9 @@ Plus `--read-only` on the command line, equivalent to `CUBES_MCP_READ_ONLY=1`.
 ```json
 {
   "mcpServers": {
-    "cubes-roblox": {
+    "cubes-studio-mcp": {
       "command": "node",
-      "args": ["/path/to/cubes-roblox-mcp/dist/index.js"],
+      "args": ["/path/to/cubes-studio-mcp/dist/index.js"],
       "env": { "CUBES_MCP_TOKEN": "paste-a-long-random-string-here" }
     }
   }
@@ -84,7 +84,7 @@ wins.
 ## `CUBES_MCP_READ_ONLY`
 
 `1`, `true`, or the `--read-only` flag. The server reports itself as
-`cubes-roblox-mcp-inspector` so the client can tell which build it got, and
+`cubes-studio-mcp-inspector` so the client can tell which build it got, and
 `tools/list` is `search_tools`, `read`, `screenshot` plus 17 inspector-safe specialists. Every eval-channel tool counts as a write, even one whose Luau only reads, because the bridge refuses `eval` with writes off.
 
 Use it when you want a model looking at a place it must not touch.

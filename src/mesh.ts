@@ -205,7 +205,7 @@ export function toObj(mesh: MeshData, name: string): string {
   // Lines are joined in blocks so the working set is a few thousand small
   // strings at a time, not one per line for the whole mesh.
   const blocks: string[] = [];
-  let lines: string[] = [`# exported by cubes-roblox-mcp`, `o ${name.replace(/\s+/g, "_") || "mesh"}`];
+  let lines: string[] = [`# exported by cubes-studio-mcp`, `o ${name.replace(/\s+/g, "_") || "mesh"}`];
   const push = (line: string) => {
     lines.push(line);
     if (lines.length >= 4096) {
@@ -407,7 +407,7 @@ export function toGlb(mesh: MeshData, name: string): Buffer {
   });
 
   const json = {
-    asset: { version: "2.0", generator: "cubes-roblox-mcp" },
+    asset: { version: "2.0", generator: "cubes-studio-mcp" },
     scene: 0,
     scenes: [{ nodes: [0] }],
     nodes: [{ mesh: 0, name }],

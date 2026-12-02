@@ -17,11 +17,11 @@ import { fileURLToPath } from "node:url";
  * IMPORTANT: stdout is reserved for the MCP protocol. All logging goes to stderr.
  */
 
-const VERSION = "0.2.0";
+const VERSION = "0.3.0";
 
-const HELP = `cubes-roblox-mcp ${VERSION} — an MCP server for Roblox Studio
+const HELP = `cubes-studio-mcp ${VERSION} — an MCP server for Roblox Studio
 
-  cubes-roblox-mcp [options]
+  cubes-studio-mcp [options]
 
 The server talks MCP over stdio, so it is normally launched by your MCP client
 rather than by hand. stdout is reserved for the protocol; logs go to stderr.
@@ -112,11 +112,15 @@ function setupReport(result: Awaited<ReturnType<typeof installPlugin>>, tokenWar
     ``,
     `Next steps:`,
     `  1. Register this server with your MCP client.`,
-    `       Claude Code: check first with  claude mcp get cubes-roblox`,
-    `         - not found:        claude mcp add cubes-roblox -s user -- node "${server}"`,
-    `         - same path:        nothing to do`,
-    `         - different path:   claude mcp remove cubes-roblox   then the add command above`,
-    `       JSON config:  "cubes-roblox": { "command": "node", "args": ["${server}"] }`,
+    `       Claude Code: check both names first, older installs are called cubes-roblox`,
+    `           claude mcp get cubes-studio-mcp`,
+    `           claude mcp get cubes-roblox`,
+    `         - neither found:    claude mcp add cubes-studio-mcp -s user -- node "${server}"`,
+    `         - same path:        nothing to do, the old name works the same`,
+    `         - different path:   claude mcp remove <that name>   then the add command above with that name,`,
+    `                             so the permissions you gave it still count`,
+    `       JSON config:  "cubes-studio-mcp": { "command": "node", "args": ["${server}"] }`,
+    `                     (if it already has a cubes-roblox entry, keep that name and only change the path)`,
     `  2. Restart Roblox Studio (plugins load at launch), then start a new session in your MCP client.`,
     `  3. "Allow writes" starts on, so the AI can build right away. Turn it off in the Cubes MCP panel`,
     `     (Plugins tab > Status) when you want the AI to only look.`,

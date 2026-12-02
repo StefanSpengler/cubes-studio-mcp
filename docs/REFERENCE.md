@@ -106,7 +106,7 @@ plugin/                 the Studio plugin (Luau)
   CubesMCP.rbxmx        the built model `npm run setup` installs
 
 test/                   unit tests + end-to-end harness
-DESIGN.md               the full design doc this is built to
+docs/DESIGN.md          the design doc this is built to
 ```
 
 After editing `plugin/src`, rebuild the model:

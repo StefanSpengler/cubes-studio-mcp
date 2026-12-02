@@ -1,13 +1,10 @@
 # Setup
 
-> [!IMPORTANT]
-> **AI agents: follow these steps in order, exactly as written.** Every command is
-> copy-paste. If any command prints `FAIL` or `!!`, stop and fix that line first
-> (see [Troubleshooting](#troubleshooting)). The same steps update an existing install.
+You need Node.js 18 or newer, git and Roblox Studio, on Windows or macOS.
 
-**Needs:** Node.js 18+, git, Roblox Studio, on Windows or macOS.
+If you're an AI agent, do the steps in order. When a command prints `FAIL` or `!!`, fix that line before you go on. The fixes are under [Errors](#errors).
 
-## 1. Download, build, install the Studio plugin
+## 1. Download and install
 
 ```bash
 git clone https://github.com/StefanSpengler/cubes-studio-mcp.git
@@ -16,48 +13,47 @@ npm install
 npm run setup
 ```
 
-Already cloned? Update instead (an older clone's folder is called `cubes-roblox-mcp`):
+`npm run setup` builds the server and puts the plugin into Studio's plugins folder. It removes older copies of the plugin and writes the server's token into the new one, so there's nothing to paste. At the end it prints the command for step 2 with your real path in it.
+
+To update, run this in the folder you cloned. Older clones are called `cubes-roblox-mcp`, that's fine.
 
 ```bash
-cd cubes-studio-mcp
 git pull
 npm install
 npm run setup
 ```
 
-`npm run setup` builds the server, **deletes any older copy of the plugin** (even one
-saved under another name), copies
-the new plugin into Studio's plugins folder, and **bakes the bridge token into it**, so
-nothing has to be pasted anywhere. It ends by printing the exact command for step 2,
-with the real path filled in.
+## 2. Add it to your client
 
-## 2. Register the server with the MCP client
+### Claude Code
 
-Use the absolute path to `dist/index.js` that `npm run setup` printed.
-
-**Claude Code:** check for an existing registration first.
+Check first if it's already there. Older installs are called `cubes-roblox`, so look for both names.
 
 ```bash
+claude mcp get cubes-studio-mcp
 claude mcp get cubes-roblox
 ```
 
-| It shows | Do |
+| What you see | What to do |
 |---|---|
-| `No MCP server named "cubes-roblox"` | Add it, below. |
-| `Args:` with the **same** path | Nothing. Go to step 3. |
-| `Args:` with a **different** path (an older copy) | `claude mcp remove cubes-roblox`, then add it, below. |
+| `No MCP server named ...` for both | Add it with the command below. |
+| One has the path that setup printed | Nothing. The old name works the same. |
+| One has another path | That's an older copy. Run `claude mcp remove` with its name, then the command below with that same name, so the permissions you gave it still count. |
 
 ```bash
-claude mcp add cubes-roblox -s user -- node "/absolute/path/to/cubes-studio-mcp/dist/index.js"
+claude mcp add cubes-studio-mcp -s user -- node "/absolute/path/to/cubes-studio-mcp/dist/index.js"
 ```
 
-**Claude Desktop, Cursor, or any client with a JSON config:** add this, or replace an
-existing `cubes-roblox` entry that points somewhere else:
+Keep only one of the two names. With both, your client gets every tool twice.
+
+### Claude Desktop, Cursor and other clients
+
+Add this to the client's config file. If it already has a `cubes-roblox` entry, keep that name and only change the path.
 
 ```json
 {
   "mcpServers": {
-    "cubes-roblox": {
+    "cubes-studio-mcp": {
       "command": "node",
       "args": ["/absolute/path/to/cubes-studio-mcp/dist/index.js"]
     }
@@ -67,54 +63,50 @@ existing `cubes-roblox` entry that points somewhere else:
 
 | Client | Config file |
 |---|---|
-| Claude Desktop (Windows) | `%APPDATA%\Claude\claude_desktop_config.json` |
-| Claude Desktop (macOS) | `~/Library/Application Support/Claude/claude_desktop_config.json` |
+| Claude Desktop on Windows | `%APPDATA%\Claude\claude_desktop_config.json` |
+| Claude Desktop on macOS | `~/Library/Application Support/Claude/claude_desktop_config.json` |
 | Cursor | `~/.cursor/mcp.json` |
 
-## 3. Restart both halves
+## 3. Restart
 
-1. **Restart Studio** and open a place. Plugins only load at launch.
-2. **Start a new session** in the MCP client. It starts the server and loads the tools at session start.
+1. Restart Studio and open a place. Plugins only load when Studio starts.
+2. Start a new session in your client. That's when it starts the server.
 
-## 4. Check
+## 4. Check it
 
 ```bash
 npm run doctor
 ```
 
-Every line `OK` means setup is done. Any `FAIL` line says what to do.
+If nothing says `FAIL` or `WARN`, you're done. Otherwise that line says what to do.
 
-## 5. Allow writes
+## 5. Choose if it may change things
 
-**Allow writes** starts on, so the AI can build right away. To stop it changing the
-place, turn it off in Studio: **Plugins** tab → **Status** → **Controls**. The AI cannot
-turn it back on; with it off the AI can still read the place and take screenshots.
+The agent can change your place right away. If you only want it to look, open the **Plugins** tab in Studio, then **Status**, then **Controls**, and turn off **Allow writes**. The agent can't turn it back on. It can still read the place and take screenshots.
 
-## Troubleshooting
+## Errors
 
-| `npm run doctor` says | Fix |
+| What it says | What to do |
 |---|---|
-| `No CubesMCP plugin` | `npm run setup` |
-| `N copies of the Cubes MCP plugin` | `npm run setup` (it removes the extra copies) |
-| `Nothing is listening on 127.0.0.1:44820` | The client starts the server. Do step 2, then open a new client session. |
-| `Studio is not connected` | Open a place in Studio. If the plugin was just installed, restart Studio. |
-| `missing or wrong bearer token` | `npm run setup`, then restart Studio. The plugin picks up the current token by itself. |
-| `Token NOT baked` during setup | Paste the token from `~/.cubesmcp/token` into Studio: Status → Controls → Bridge token. |
+| `No CubesMCP plugin` | Run `npm run setup`. |
+| `N copies of the Cubes MCP plugin` | Run `npm run setup`. It removes the extra copies. |
+| `Nothing is listening on 127.0.0.1:44820` | Your client starts the server, so do step 2 and open a new session. |
+| `Studio is not connected` | Open a place in Studio. If you just installed the plugin, restart Studio. |
+| `missing or wrong bearer token` | Run `npm run setup`, then restart Studio. |
+| `Token NOT baked` | Open `~/.cubesmcp/token`, copy what's in it, and paste it in Studio under Status, Controls, Bridge token. |
 
-Several MCP sessions open at once is fine: the first one's server holds port 44820
-and serves them, and another takes over within seconds when it closes.
+You can have several sessions open at once. The first one holds the port and shares it with the others. When it closes, another one takes over within seconds.
 
-## More options
+## Other ways to run it
 
-- **Read-only install.** `dist/inspector.js` is the same server with every write tool
-  removed from the process, not just gated. Register it the same way:
-  `claude mcp add cubes-roblox-ro -s user -- node "/absolute/path/to/cubes-studio-mcp/dist/inspector.js"`
-- **Custom port.** Both halves default to `127.0.0.1:44820`. Set `CUBES_MCP_PORT` on
-  the server (`"env": { "CUBES_MCP_PORT": "44821" }` in the JSON config) and the same
-  port in the Studio panel.
-- **Rojo source map.** Set `CUBES_MCP_SOURCEMAP=/path/to/sourcemap.json`, or leave it
-  unset and the server finds `sourcemap.json` next to your `default.project.json`.
-  Script `read` results then carry their on-disk `source_file`.
-- Every environment variable: [CONFIGURATION.md](CONFIGURATION.md). The
-  threat model: [SECURITY.md](../SECURITY.md).
+**Read-only.** `dist/inspector.js` is the same server without any tool that can change your place. Add it like the normal one:
 
+```bash
+claude mcp add cubes-studio-mcp-ro -s user -- node "/absolute/path/to/cubes-studio-mcp/dist/inspector.js"
+```
+
+**Another port.** Set `CUBES_MCP_PORT` for the server, for example `"env": { "CUBES_MCP_PORT": "44821" }` in the config file, and the same port in the Studio panel.
+
+**Rojo.** The server looks for `sourcemap.json` in the folder it was started in and the one above. If yours is somewhere else, set `CUBES_MCP_SOURCEMAP` to its path. Then every script the agent reads also says which file it came from.
+
+All settings are in [CONFIGURATION.md](CONFIGURATION.md). What it protects you from, and what it doesn't, is in [SECURITY.md](../SECURITY.md).

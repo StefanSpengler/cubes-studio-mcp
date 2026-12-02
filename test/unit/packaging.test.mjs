@@ -29,13 +29,13 @@ describe("npm package metadata", () => {
   test("it is publishable at all", () => {
     assert.equal(pkg.private, undefined, "`private: true` blocks publishing outright");
     assert.ok(pkg.license, "npm warns on every install without one");
-    assert.equal(pkg.repository?.url?.includes("github.com/thiscube/cubes-roblox-mcp"), true);
+    assert.equal(pkg.repository?.url?.includes("github.com/StefanSpengler/cubes-studio-mcp"), true);
   });
 
   test("both binaries are declared and exist after a build", async () => {
     assert.deepEqual(Object.keys(pkg.bin).sort(), [
-      "cubes-roblox-mcp",
-      "cubes-roblox-mcp-inspector",
+      "cubes-studio-mcp",
+      "cubes-studio-mcp-inspector",
     ]);
     for (const rel of Object.values(pkg.bin)) {
       const built = new URL(`../../${rel}`, import.meta.url);

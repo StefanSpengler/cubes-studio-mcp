@@ -365,7 +365,7 @@ export function createMcpServer(bridge: StudioTransport, opts: ServerOptions = {
   }
 
   const server = new Server(
-    { name: readOnly ? "cubes-roblox-mcp-inspector" : "cubes-roblox-mcp", version: "0.2.0" },
+    { name: readOnly ? "cubes-studio-mcp-inspector" : "cubes-studio-mcp", version: "0.3.0" },
     {
       capabilities: {
         tools: { listChanged: true },
