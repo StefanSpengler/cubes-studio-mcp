@@ -1,11 +1,11 @@
-<h1 align="center">Cubes Roblox MCP</h1>
+<h1 align="center">cubes-studio-mcp</h1>
 
 <p align="center">
-  <em>You describe it. Claude builds it in Roblox Studio. You watch it happen.</em>
+  <em>You describe it. Claude builds it in the game editor. You watch it happen.</em>
 </p>
 
 <p align="center">
-  <a href="https://github.com/thiscube/cubes-roblox-mcp/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/thiscube/cubes-roblox-mcp/ci.yml?style=flat-square&label=ci" alt="CI"></a>
+  <a href="https://github.com/StefanSpengler/cubes-studio-mcp/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/StefanSpengler/cubes-studio-mcp/ci.yml?style=flat-square&label=ci" alt="CI"></a>
   <img src="https://img.shields.io/badge/tools-83-111111?style=flat-square" alt="83 tools">
   <img src="https://img.shields.io/badge/node-%E2%89%A518-111111?style=flat-square" alt="Node 18+">
   <img src="https://img.shields.io/badge/license-MIT-111111?style=flat-square" alt="MIT license">
@@ -18,8 +18,9 @@
 
 ---
 
-An [MCP](https://modelcontextprotocol.io) server plus a Studio plugin. Claude, Cursor or
-any MCP client gets hands inside Roblox Studio: it reads the place, builds, scripts,
+Lets AI agents read, edit and playtest games on their own, inside the game editor
+(Studio). It's an [MCP](https://modelcontextprotocol.io) server plus a Studio plugin, and
+works with Claude, Cursor or any MCP client. The agent reads the place, builds, scripts,
 playtests, takes screenshots, and moves meshes in and out. You get a bar at the top of
 the viewport saying what it is doing, and your camera back when it is done.
 
@@ -49,16 +50,16 @@ In Studio, the activity bar reads `Building  Workspace.Cat`, then `Exporting`, t
 ### 1. Download, build, install the Studio plugin
 
 ```bash
-git clone https://github.com/thiscube/cubes-roblox-mcp.git
-cd cubes-roblox-mcp
+git clone https://github.com/StefanSpengler/cubes-studio-mcp.git
+cd cubes-studio-mcp
 npm install
 npm run setup
 ```
 
-Already cloned? Update instead:
+Already cloned? Update instead (an older clone's folder is called `cubes-roblox-mcp`):
 
 ```bash
-cd cubes-roblox-mcp
+cd cubes-studio-mcp
 git pull
 npm install
 npm run setup
@@ -87,7 +88,7 @@ claude mcp get cubes-roblox
 | `Args:` with a **different** path (an older copy) | `claude mcp remove cubes-roblox`, then add it, below. |
 
 ```bash
-claude mcp add cubes-roblox -s user -- node "/absolute/path/to/cubes-roblox-mcp/dist/index.js"
+claude mcp add cubes-roblox -s user -- node "/absolute/path/to/cubes-studio-mcp/dist/index.js"
 ```
 
 **Claude Desktop, Cursor, or any client with a JSON config:** add this, or replace an
@@ -98,7 +99,7 @@ existing `cubes-roblox` entry that points somewhere else:
   "mcpServers": {
     "cubes-roblox": {
       "command": "node",
-      "args": ["/absolute/path/to/cubes-roblox-mcp/dist/index.js"]
+      "args": ["/absolute/path/to/cubes-studio-mcp/dist/index.js"]
     }
   }
 }
@@ -112,7 +113,7 @@ existing `cubes-roblox` entry that points somewhere else:
 
 ### 3. Restart both halves
 
-1. **Restart Roblox Studio** and open a place. Plugins only load at launch.
+1. **Restart Studio** and open a place. Plugins only load at launch.
 2. **Start a new session** in the MCP client. It starts the server and loads the tools at session start.
 
 ### 4. Check
@@ -148,7 +149,7 @@ and serves them, and another takes over within seconds when it closes.
 
 - **Read-only install.** `dist/inspector.js` is the same server with every write tool
   removed from the process, not just gated. Register it the same way:
-  `claude mcp add cubes-roblox-ro -s user -- node "/absolute/path/to/cubes-roblox-mcp/dist/inspector.js"`
+  `claude mcp add cubes-roblox-ro -s user -- node "/absolute/path/to/cubes-studio-mcp/dist/inspector.js"`
 - **Custom port.** Both halves default to `127.0.0.1:44820`. Set `CUBES_MCP_PORT` on
   the server (`"env": { "CUBES_MCP_PORT": "44821" }` in the JSON config) and the same
   port in the Studio panel.
@@ -167,7 +168,7 @@ plugin long-polls the server's bridge: the model calls a tool, the server queues
 command, the plugin picks it up, runs it in Studio, and posts the result back.
 
 ```
-  Claude / MCP client          cubes-roblox-mcp                 Roblox Studio
+  Claude / MCP client          cubes-studio-mcp                 Studio
   ┌──────────────────┐         ┌──────────────────┐             ┌──────────────────┐
   │  the model picks │  stdio  │   MCP layer      │ HTTP long-  │  CubesMCP plugin │
   │  & calls tools   │<───────>│   + HTTP bridge  │ poll :44820 │  (plugin/)       │
@@ -313,7 +314,7 @@ and discovery wave:
 | **2: read/write quality** | inline Selene lint on script writes, relevance-ranked pagination, a richer selector query language |
 | **3: session memory** | `studio://` resources, tool-call history, macros, snapshots, per-response cost accounting |
 | **4: safety + intelligence** | confirm-before-destructive levels, suggested-next-call, predictive prefetch |
-| **5: Roblox surface** | structured error/playtest stream, vision-grounded viewport capture + inline screenshot, TestEZ runner, Rojo source map, snapshot/diff for place version control, live playtest tuning |
+| **5: Studio surface** | structured error/playtest stream, vision-grounded viewport capture + inline screenshot, TestEZ runner, Rojo source map, snapshot/diff for place version control, live playtest tuning |
 | **6: memory + discovery** | per-place project profile, `studio://tools/catalog`, context-aware auto-unlock, screenshot as core tool, smarter pre-filled `next_likely` |
 
 Open territory: MCP **Sampling** (the server invoking the client's model as a
@@ -325,4 +326,4 @@ for the full design rationale, the layered architecture, and prior art.
 
 ---
 
-<p align="center"><sub>MIT licensed &middot; built for Roblox Studio &middot; <a href="docs/PLUGIN-PROTOCOL.md">plugin protocol</a> &middot; <a href="SECURITY.md">security</a></sub></p>
+<p align="center"><sub>MIT licensed &middot; <a href="docs/PLUGIN-PROTOCOL.md">plugin protocol</a> &middot; <a href="SECURITY.md">security</a></sub></p>
