@@ -1,6 +1,6 @@
 # Setup
 
-You need Node.js 18 or newer, git and Roblox Studio, on Windows or macOS.
+You need Node.js 20 or newer, git and Roblox Studio, on Windows or macOS.
 
 If you're an AI agent, do the steps in order. When a command prints `FAIL` or `!!`, fix that line before you go on. The fixes are under [Errors](#errors).
 

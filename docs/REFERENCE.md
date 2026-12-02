@@ -22,7 +22,7 @@
 | **Stay out of your way** | The activity bar says what it's doing in one word; camera, selection and camera-speed changes it made are put back when it's done |
 | **Safety** | Allow writes toggle, confirmation for destructive batches, a bearer token on the bridge, a read-only build |
 
-## The eight resources
+## The nine resources
 
 | Resource | What's inside |
 |---|---|
@@ -34,6 +34,7 @@
 | `studio://session/snapshots` | DataModel snapshots captured this session. |
 | `studio://selection` | What's selected in Studio right now. |
 | `studio://errors/recent` | Recent script errors and playtest output, from the plugin's ring buffer. |
+| `cubes://schema/result` | The fields the server can add to any tool result, like `error` and `hint`. |
 
 Specialists like `instance_duplicate`, `script_edit`, `snapshot`, `diff`, `test_run` and
 `tune` are also unlocked automatically when context implies they're next: touching a
