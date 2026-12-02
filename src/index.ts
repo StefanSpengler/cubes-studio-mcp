@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url";
  * IMPORTANT: stdout is reserved for the MCP protocol. All logging goes to stderr.
  */
 
-const VERSION = "0.3.0";
+const VERSION = "0.3.1";
 
 const HELP = `cubes-studio-mcp ${VERSION} — an MCP server for Roblox Studio
 

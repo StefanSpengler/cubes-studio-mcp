@@ -365,7 +365,7 @@ export function createMcpServer(bridge: StudioTransport, opts: ServerOptions = {
   }
 
   const server = new Server(
-    { name: readOnly ? "cubes-studio-mcp-inspector" : "cubes-studio-mcp", version: "0.3.0" },
+    { name: readOnly ? "cubes-studio-mcp-inspector" : "cubes-studio-mcp", version: "0.3.1" },
     {
       capabilities: {
         tools: { listChanged: true },

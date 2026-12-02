@@ -1,6 +1,6 @@
 {
   "name": "cubes-studio-mcp",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "type": "module",
   "description": "Lets AI agents build, script and playtest in Roblox Studio on their own.",
   "bin": {
@@ -24,9 +24,9 @@
     "ci": "npx tsc --noEmit && npm run build && node test/run.mjs --offline"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.24.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "minisearch": "^7.1.2",
-    "ws": "^8.21.3"
+    "ws": "^8.23.1"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
@@ -35,7 +35,7 @@
     "typescript": "^5.7.2"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=20"
   },
   "license": "MIT",
   "repository": {
