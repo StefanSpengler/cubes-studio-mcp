@@ -54,10 +54,11 @@
  * response, because a day-old property list is worth far more than an error.
  */
 
-import { readFile, writeFile, mkdir, rename } from "node:fs/promises";
+import { readFile, mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 
 import { apiDumpFile } from "./paths.js";
+import { atomicWrite } from "./profile.js";
 
 /** Resolves the live Studio build. `clientVersionUpload` is the dump's hash. */
 const CHANNEL_URL = "https://clientsettingscdn.roblox.com/v2/client-version/WindowsStudio64";
@@ -302,9 +303,7 @@ async function writeCache(entry: CacheFile): Promise<void> {
   await mkdir(dirname(file), { recursive: true, mode: 0o700 });
   // Write-then-rename: a crash mid-write must not leave a truncated dump behind
   // that then fails to parse on every subsequent start.
-  const tmp = `${file}.${process.pid}.tmp`;
-  await writeFile(tmp, JSON.stringify(entry), "utf8");
-  await rename(tmp, file);
+  await atomicWrite(file, JSON.stringify(entry));
 }
 
 /** Test seam: swap the network out without a global mock. */

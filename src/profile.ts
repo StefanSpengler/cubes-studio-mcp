@@ -20,6 +20,22 @@ import { join, dirname } from "node:path";
 
 import { profileDir } from "./paths.js";
 
+/**
+ * Write via a sibling temp file and rename (atomic on one filesystem), so a crash
+ * mid-write never leaves a truncated file under the real name. Lives here, not in
+ * paths.ts, because only allowlisted modules may import node:fs (write-gate test).
+ */
+export async function atomicWrite(file: string, data: string): Promise<void> {
+  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  try {
+    await writeFile(tmp, data, "utf8");
+    await rename(tmp, file);
+  } catch (err) {
+    await unlink(tmp).catch(() => {});
+    throw err;
+  }
+}
+
 export interface ProfileDecision {
   topic: string;
   choice: string;
@@ -132,14 +148,7 @@ export async function saveProfile(profile: ProjectProfile): Promise<void> {
   capArrays(profile);
   const path = profilePath(profile.placeId);
   await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-  const tmp = `${path}.${process.pid}.${Date.now()}.tmp`;
-  try {
-    await writeFile(tmp, JSON.stringify(profile, null, 2), "utf8");
-    await rename(tmp, path);
-  } catch (err) {
-    await unlink(tmp).catch(() => {});
-    throw err;
-  }
+  await atomicWrite(path, JSON.stringify(profile, null, 2));
 }
 
 /**

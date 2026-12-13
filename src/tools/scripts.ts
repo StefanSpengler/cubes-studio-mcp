@@ -1,5 +1,6 @@
 import { type ToolContext, type ToolEntry, evalTool, localTool, pipelineTool, luaJson } from "../registry.js";
 import { type HistoryEntry, latestPlaceKey, lineDiff, placeKeyOf, readBlob, readIndex } from "../script-history.js";
+import { resolveTargetLua } from "./_luau-helpers.js";
 
 /**
  * Which place's history to read: the open place when Studio answers, otherwise
@@ -173,8 +174,7 @@ return {
       const read = (await ctx.bridge.send("eval", {
         luau: `
 local a = __MCP.decode(${luaJson({ target })})
-local inst = __MCP.resolve(a.target)
-if not inst then return { error = "not_found", target = a.target } end
+${resolveTargetLua}
 if not inst:IsA("LuaSourceContainer") then
   return { error = "not_a_script", class = inst.ClassName }
 end
@@ -258,8 +258,7 @@ return { path = inst:GetFullName(), ref = __MCP.refFor(inst), source = inst.Sour
     },
     (args) => `
 local a = __MCP.decode(${luaJson(args)})
-local inst = __MCP.resolve(a.target)
-if not inst then return { error = "not_found", target = a.target } end
+${resolveTargetLua}
 if not inst:IsA("LuaSourceContainer") then
   return { error = "not_a_script", class = inst.ClassName, hint = "script_read only works on Script / LocalScript / ModuleScript." }
 end

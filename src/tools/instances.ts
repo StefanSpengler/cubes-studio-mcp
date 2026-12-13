@@ -1,5 +1,5 @@
 import { type ToolEntry, evalTool, mutateTool, luaJson } from "../registry.js";
-import { beginUndo, endUndo, parseColorLua } from "./_luau-helpers.js";
+import { beginUndo, endUndo, parseColorLua, resolveTargetLua } from "./_luau-helpers.js";
 
 /**
  * Creating, cloning, painting and arranging instances.
@@ -71,8 +71,7 @@ return { tag = a.tag, total = n, truncated = n > limit, instances = out }
     (args) => `
 local a = __MCP.decode(${luaJson(args)})
 local CS = game:GetService("CollectionService")
-local inst = __MCP.resolve(a.target)
-if not inst then return { error = "not_found", target = a.target } end
+${resolveTargetLua}
 ${beginUndo("Cubes MCP: tags_set")}
 local ok, err = pcall(function()
   for _, t in ipairs(a.add or {}) do CS:AddTag(inst, tostring(t)) end

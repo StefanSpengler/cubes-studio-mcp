@@ -1,5 +1,5 @@
 import { type ToolEntry, evalTool, luaJson } from "../registry.js";
-import { beginUndo, endUndo } from "./_luau-helpers.js";
+import { beginUndo, endUndo, resolveTargetLua } from "./_luau-helpers.js";
 
 /**
  * Animation playback and tweening.
@@ -33,8 +33,7 @@ export const ANIMATION_TOOLS: ToolEntry[] = [
     },
     (args) => `
 local a = __MCP.decode(${luaJson(args)})
-local inst = __MCP.resolve(a.target)
-if not inst then return { error = "not_found", target = a.target } end
+${resolveTargetLua}
 local hum
 if inst:IsA("Humanoid") then hum = inst
 elseif inst:IsA("Model") then hum = inst:FindFirstChildOfClass("Humanoid")
@@ -134,8 +133,7 @@ return { stopped = count }
     },
     (args) => `
 local a = __MCP.decode(${luaJson(args)})
-local inst = __MCP.resolve(a.target)
-if not inst then return { error = "not_found", target = a.target } end
+${resolveTargetLua}
 local TweenService = game:GetService("TweenService")
 local style = a.easingStyle and Enum.EasingStyle[a.easingStyle] or Enum.EasingStyle.Quad
 local dir = a.easingDirection and Enum.EasingDirection[a.easingDirection] or Enum.EasingDirection.Out
