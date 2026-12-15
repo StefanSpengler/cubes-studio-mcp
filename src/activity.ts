@@ -33,6 +33,7 @@ export const TOOL_ACTIVITY: Record<string, string> = {
   script_read: "Reading",
   script_history: "Checking",
   script_restore: "Restoring",
+  code_mirror: "Saving",
 
   // debug
   debug_highlight: "Marking",

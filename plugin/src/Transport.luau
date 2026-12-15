@@ -122,6 +122,78 @@ local function startRefusal()
 	return { code = "start_failed", message = message }
 end
 
+-- Desync guard: if the flag thinks we're running but Studio isn't, clear it.
+-- Can happen when EndTest never resumed the prior spawned coroutine.
+local function clearStaleRun()
+	if _STS_running and not PlaytestBus.awaitLive() and not RunService:IsRunning() then
+		_STS_running = false
+		_STS_mode = "edit"
+	end
+end
+
+-- Shared start path for playtest_play / playtest_run_mode. `execute` is the
+-- yielding StudioTestService call; `firstDeadline` is how long the bus gets to
+-- come up. Returns an error table, or nil once the session is spawning.
+local function startSession(mode, firstDeadline, execute)
+	clearStaleRun()
+	if _STS_running then
+		return { code = "already_running", mode = _STS_mode }
+	end
+	-- Never start inside the last session's teardown (see CLOSE_SETTLE_SECONDS);
+	-- cleanup() below would also wipe a stop it hasn't read yet.
+	if not waitUntilClosed(CLOSE_WAIT_SECONDS) then
+		return PREVIOUS_TEST_CLOSING
+	end
+	PlaytestBus.cleanup()
+	_STS_closing = false
+	_STS_running = true
+	_STS_mode = mode
+	_STS_lastResult = nil
+	_STS_gen += 1
+	local myGen = _STS_gen
+	-- ExecutePlay/RunModeAsync yields. Spawn it so we return immediately.
+	-- Result (when EndTest fires) is captured into a module-level slot.
+	task.spawn(function()
+		local ok, result = pcall(execute)
+		-- A newer play has superseded us (play → stop → play race). Don't
+		-- clobber state belonging to the new run.
+		if myGen ~= _STS_gen then return end
+		-- Deliberately does NOT clear _STS_running: this returns when the
+		-- session STARTS, not when it ends, and clearing here raced the play
+		-- DM's first heartbeat.
+		-- Not `ok and result or ...`: a successful call that returns nil
+		-- would read as an error and make startRefusal report start_failed.
+		if ok then
+			_STS_lastResult = if type(result) == "table" then result else { value = result }
+		else
+			_STS_lastResult = { error = tostring(result) }
+		end
+	end)
+	-- Liveness watchdog. ExecutePlay/RunModeAsync cannot tell us when the
+	-- session ends, so the play DM's PlaytestBus heartbeat is the only
+	-- authority. Give it time to come up, then treat sustained silence as
+	-- the session being over.
+	task.spawn(function()
+		local gen = myGen
+		local deadline = os.clock() + firstDeadline
+		while _STS_gen == gen do
+			task.wait(0.5)
+			if _STS_gen ~= gen then return end
+			if PlaytestBus.isLive() then
+				deadline = os.clock() + 6
+				-- So a play right after the user stops it by hand still waits out
+				-- the teardown.
+				_STS_lastSeenAt = os.clock()
+			elseif os.clock() > deadline then
+				_STS_running = false
+				_STS_mode = "edit"
+				return
+			end
+		end
+	end)
+	return startRefusal()
+end
+
 -- Live status, observed by the UI. `mode` is one of:
 --   "off"                — bridge disabled, not polling
 --   "connecting"         — polling started, no successful contact yet
@@ -338,6 +410,14 @@ local function resolveCharacter(args)
 	local hrp = char:FindFirstChild("HumanoidRootPart")
 	if not hum or not hrp then return nil, char, nil, "no_character" end
 	return hum, char, hrp, nil
+end
+
+-- The error table a character_* tool returns for a resolveCharacter err.
+local function characterError(err)
+	if err == "no_player" then
+		return { code = "no_player", error = "no_player", hint = "Press Play in Studio first." }
+	end
+	return { error = err }
 end
 
 -- The Plugin instance is injected by init.server.luau so we can persist a few
@@ -615,10 +695,7 @@ local function dispatch(cmd)
 		-- loadstrings + runs it and writes back a structured result.
 		-- Desync guard: if the flag thinks we're running but Studio isn't, clear it
 		-- (matches the playtest_play/stop guards) so the error below is accurate.
-		if _STS_running and not PlaytestBus.awaitLive() and not RunService:IsRunning() then
-			_STS_running = false
-			_STS_mode = "edit"
-		end
+		clearStaleRun()
 		if not _STS_running then
 			return false, {
 				code = "no_playtest",
@@ -676,22 +753,6 @@ local function dispatch(cmd)
 			capLimit = Snapshot.MAX_INSTANCES,
 		}
 	elseif tool == "playtest_play" then
-		-- ExecutePlayModeAsync yields. Spawn it so we return immediately.
-		-- Result (when EndTest fires) is captured into a module-level slot.
-		-- Desync guard: if the flag thinks we're running but Studio isn't, clear it.
-		-- Can happen when EndTest never resumed the prior spawned coroutine.
-		if _STS_running and not PlaytestBus.awaitLive() and not RunService:IsRunning() then
-			_STS_running = false
-			_STS_mode = "edit"
-		end
-		if _STS_running then
-			return false, { code = "already_running", mode = _STS_mode }
-		end
-		-- Never start inside the last session's teardown (see CLOSE_SETTLE_SECONDS);
-		-- cleanup() below would also wipe a stop it hasn't read yet.
-		if not waitUntilClosed(CLOSE_WAIT_SECONDS) then
-			return false, PREVIOUS_TEST_CLOSING
-		end
 		-- Cross-DM bus now runs natively inside the cloned plugin's Server-DM
 		-- context (see init.server.luau): when Studio clones our plugin into the
 		-- play DM's Server context, it shares the `plugin` global, so
@@ -700,115 +761,25 @@ local function dispatch(cmd)
 		-- players 2-8: a local server with that many clients, like Studio's
 		-- Test > Clients and Servers.
 		local players = math.clamp(math.floor(tonumber(args.players) or 1), 1, 8)
-		PlaytestBus.cleanup()
-		_STS_closing = false
-		_STS_running = true
-		_STS_mode = if players > 1 then "multiplayer" else "play"
-		_STS_lastResult = nil
-		_STS_gen += 1
-		local myGen = _STS_gen
-		task.spawn(function()
-			local ok, result = pcall(function()
+		-- A local server with clients takes far longer to come up than Play Solo.
+		local refusal = startSession(
+			if players > 1 then "multiplayer" else "play",
+			if players > 1 then 40 else 10,
+			function()
 				if players > 1 then
 					return StudioTestService:ExecuteMultiplayerTestAsync(players, args.testArgs or {})
 				end
 				return StudioTestService:ExecutePlayModeAsync(args.testArgs or {})
-			end)
-			-- A newer play has superseded us (play → stop → play race). Don't
-			-- clobber state belonging to the new run.
-			if myGen ~= _STS_gen then return end
-			-- Deliberately does NOT clear _STS_running: this returns when the
-			-- session STARTS, not when it ends, and clearing here raced the play
-			-- DM's first heartbeat.
-			-- Not `ok and result or ...`: a successful call that returns nil
-			-- would read as an error and make startRefusal report start_failed.
-			if ok then
-				_STS_lastResult = if type(result) == "table" then result else { value = result }
-			else
-				_STS_lastResult = { error = tostring(result) }
 			end
-		end)
-		-- Liveness watchdog. ExecutePlay/RunModeAsync cannot tell us when the
-		-- session ends, so the play DM's PlaytestBus heartbeat is the only
-		-- authority. Give it time to come up, then treat sustained silence as
-		-- the session being over.
-		task.spawn(function()
-			local gen = myGen
-			-- A local server with clients takes far longer to come up than Play Solo.
-			local deadline = os.clock() + (if players > 1 then 40 else 10)
-			while _STS_gen == gen do
-				task.wait(0.5)
-				if _STS_gen ~= gen then return end
-				if PlaytestBus.isLive() then
-					deadline = os.clock() + 6
-					-- So a play right after the user stops it by hand still waits out
-					-- the teardown.
-					_STS_lastSeenAt = os.clock()
-				elseif os.clock() > deadline then
-					_STS_running = false
-					_STS_mode = "edit"
-					return
-				end
-			end
-		end)
-		local refusal = startRefusal()
+		)
 		if refusal then
 			return false, refusal
 		end
 		return true, { ok = true, started = _STS_mode, players = players, spawning = true }
 	elseif tool == "playtest_run_mode" then
-		if _STS_running and not PlaytestBus.awaitLive() and not RunService:IsRunning() then
-			_STS_running = false
-			_STS_mode = "edit"
-		end
-		if _STS_running then
-			return false, { code = "already_running", mode = _STS_mode }
-		end
-		if not waitUntilClosed(CLOSE_WAIT_SECONDS) then
-			return false, PREVIOUS_TEST_CLOSING
-		end
-		PlaytestBus.cleanup()
-		_STS_closing = false
-		_STS_running = true
-		_STS_mode = "run"
-		_STS_lastResult = nil
-		_STS_gen += 1
-		local myGen = _STS_gen
-		task.spawn(function()
-			local ok, result = pcall(function()
-				return StudioTestService:ExecuteRunModeAsync(args.testArgs or {})
-			end)
-			-- Newer run has superseded us; don't clobber its state.
-			if myGen ~= _STS_gen then return end
-			-- Not `ok and result or ...`: a successful call that returns nil
-			-- would read as an error and make startRefusal report start_failed.
-			if ok then
-				_STS_lastResult = if type(result) == "table" then result else { value = result }
-			else
-				_STS_lastResult = { error = tostring(result) }
-			end
+		local refusal = startSession("run", 10, function()
+			return StudioTestService:ExecuteRunModeAsync(args.testArgs or {})
 		end)
-		-- Liveness watchdog. ExecutePlay/RunModeAsync cannot tell us when the
-		-- session ends, so the play DM's PlaytestBus heartbeat is the only
-		-- authority. Give it time to come up, then treat sustained silence as
-		-- the session being over.
-		task.spawn(function()
-			local gen = myGen
-			local deadline = os.clock() + 10
-			while _STS_gen == gen do
-				task.wait(0.5)
-				if _STS_gen ~= gen then return end
-				if PlaytestBus.isLive() then
-					deadline = os.clock() + 6
-					_STS_lastSeenAt = os.clock()
-				elseif os.clock() > deadline then
-					_STS_running = false
-					_STS_mode = "edit"
-					return
-				end
-			end
-		end)
-		local refusal = startRefusal()
 		if refusal then
 			return false, refusal
 		end
@@ -918,8 +889,7 @@ local function dispatch(cmd)
 	elseif tool == "character_state" then
 		if _STS_running then return forwardToBus(tool, args) end
 		local hum, char, hrp, err = resolveCharacter(args)
-		if err == "no_player" then return false, { code = "no_player", error = "no_player", hint = "Press Play in Studio first." } end
-		if err then return false, { error = err } end
+		if err then return false, characterError(err) end
 		local toolInst = char:FindFirstChildOfClass("Tool")
 		return true, {
 			ref = Refs.refFor(char),
@@ -938,8 +908,7 @@ local function dispatch(cmd)
 	elseif tool == "character_teleport" then
 		if _STS_running then return forwardToBus(tool, args) end
 		local hum, char, hrp, err = resolveCharacter(args)
-		if err == "no_player" then return false, { code = "no_player", error = "no_player", hint = "Press Play in Studio first." } end
-		if err then return false, { error = err } end
+		if err then return false, characterError(err) end
 		local fromV = hrp.Position
 		local toV
 		if args.position then
@@ -977,8 +946,7 @@ local function dispatch(cmd)
 	elseif tool == "character_walk" then
 		if _STS_running then return forwardToBus(tool, args) end
 		local hum, char, hrp, err = resolveCharacter(args)
-		if err == "no_player" then return false, { code = "no_player", error = "no_player", hint = "Press Play in Studio first." } end
-		if err then return false, { error = err } end
+		if err then return false, characterError(err) end
 		if not args.direction then return false, { code = "bad_args", error = "bad_args", hint = "direction is required." } end
 		local dir = Vector3.new(args.direction[1] or 0, args.direction[2] or 0, args.direction[3] or 0)
 		local dur = math.min(math.max(tonumber(args.duration) or 1, 0), 10)
@@ -994,15 +962,13 @@ local function dispatch(cmd)
 	elseif tool == "character_jump" then
 		if _STS_running then return forwardToBus(tool, args) end
 		local hum, char, hrp, err = resolveCharacter(args)
-		if err == "no_player" then return false, { code = "no_player", error = "no_player", hint = "Press Play in Studio first." } end
-		if err then return false, { error = err } end
+		if err then return false, characterError(err) end
 		hum:ChangeState(Enum.HumanoidStateType.Jumping)
 		return true, { ok = true, jumped = true, state = tostring(hum:GetState().Name) }
 	elseif tool == "character_set" then
 		if _STS_running then return forwardToBus(tool, args) end
 		local hum, char, hrp, err = resolveCharacter(args)
-		if err == "no_player" then return false, { code = "no_player", error = "no_player", hint = "Press Play in Studio first." } end
-		if err then return false, { error = err } end
+		if err then return false, characterError(err) end
 		local applied = {}
 		local map = {
 			walkSpeed = "WalkSpeed",
@@ -1023,7 +989,7 @@ local function dispatch(cmd)
 	elseif tool == "character_respawn" then
 		if _STS_running then return forwardToBus(tool, args) end
 		local plr = resolvePlayer(args.player)
-		if not plr then return false, { code = "no_player", error = "no_player", hint = "Press Play in Studio first." } end
+		if not plr then return false, characterError("no_player") end
 		plr:LoadCharacter()
 		local newChar = plr.Character
 		if not newChar then

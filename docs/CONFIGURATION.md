@@ -17,6 +17,9 @@ second place to look is a second place to be wrong.
 | `CUBES_MCP_SOURCEMAP` | autodetect | Path to a Rojo `sourcemap.json`. |
 | `CUBES_MCP_LINT_CWD` | repo root | Directory holding your `selene.toml`. |
 | `CUBES_MCP_SELENE` | first absolute `PATH` entry | Absolute path to the selene binary. |
+| `CUBES_MCP_GIT` | first absolute `PATH` entry | Absolute path to git, for the code mirror's commits. |
+| `CUBES_MCP_LUAU_LSP` | rokit, aftman, VS Code extension, then `PATH` | Absolute path to luau-lsp, for the code mirror's type-check. |
+| `CUBES_MCP_LUAU_DEFS` | the VS Code extension's copy | Absolute path to Roblox's `globalTypes.d.luau`. |
 | `CUBES_MCP_OPEN_CLOUD_KEY` | unset | Open Cloud API key. `asset_upload`, `analytics_query` and `list_player_saves` need it. |
 | `CUBES_MCP_UPLOAD_ROOT` | working directory | The only directory `asset_upload` reads from and `mesh_export` / `mesh_import` use. |
 | `CUBES_MCP_ALLOW_UNAUTHENTICATED` | unset | `1` disables the bridge token. Unsafe. |

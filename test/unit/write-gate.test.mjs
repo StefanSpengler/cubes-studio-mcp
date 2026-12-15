@@ -233,6 +233,8 @@ describe("write gate: behaviour, not labels", () => {
       "assets.ts", // Roblox HTTP + the upload read
       "bridge.ts", // the HTTP listener itself
       "cloud.ts", // Open Cloud reads; spawns reg.exe for a key set after launch
+      "code-mirror.ts", // writes the mirror folder, spawns git
+      "typecheck.ts", // spawns luau-lsp, keeps a baseline under CUBES_MCP_HOME/mirror
       "docs.ts", // the API dump fetch + cache
       "install-plugin.ts", // copies the plugin into Studio's folder
       "lint.ts", // spawns selene

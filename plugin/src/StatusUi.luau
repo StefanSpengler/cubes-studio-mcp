@@ -150,13 +150,24 @@ local function padding(inst, all, options)
 	return p
 end
 
-local function vlist(inst, gap)
+-- vAlign / hAlign are optional; omitted means the UIListLayout default.
+local function list(inst, direction, gap, vAlign, hAlign)
 	local l = Instance.new("UIListLayout")
-	l.FillDirection = Enum.FillDirection.Vertical
+	l.FillDirection = direction
 	l.SortOrder = Enum.SortOrder.LayoutOrder
 	l.Padding = UDim.new(0, gap or 6)
+	if vAlign then l.VerticalAlignment = vAlign end
+	if hAlign then l.HorizontalAlignment = hAlign end
 	l.Parent = inst
 	return l
+end
+
+local function vlist(inst, gap, vAlign, hAlign)
+	return list(inst, Enum.FillDirection.Vertical, gap, vAlign, hAlign)
+end
+
+local function hlist(inst, gap, vAlign, hAlign)
+	return list(inst, Enum.FillDirection.Horizontal, gap, vAlign, hAlign)
 end
 
 local function text(parent, opts)
@@ -570,13 +581,7 @@ local function signalIcon(parent, layoutOrder)
 	padding(btn, 5)
 
 	-- Bars laid out left-to-right, bottom-aligned, rising in height.
-	local barLayout = Instance.new("UIListLayout")
-	barLayout.FillDirection = Enum.FillDirection.Horizontal
-	barLayout.VerticalAlignment = Enum.VerticalAlignment.Bottom
-	barLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	barLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	barLayout.Padding = UDim.new(0, 2)
-	barLayout.Parent = btn
+	local barLayout = hlist(btn, 2, Enum.VerticalAlignment.Bottom, Enum.HorizontalAlignment.Center)
 
 	local barHeights = { 5, 8, 11, 14 }
 	local bars = {}
@@ -634,12 +639,7 @@ local function buildContents(plugin, Transport, widget)
 	titleRow.Size = UDim2.new(1, 0, 0, 22)
 	titleRow.Parent = header
 
-	local titleLayout = Instance.new("UIListLayout")
-	titleLayout.FillDirection = Enum.FillDirection.Horizontal
-	titleLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-	titleLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	titleLayout.Padding = UDim.new(0, 10)
-	titleLayout.Parent = titleRow
+	local titleLayout = hlist(titleRow, 10, Enum.VerticalAlignment.Center)
 
 	local title = text(titleRow, {
 		Font = Enum.Font.GothamBold,
@@ -766,12 +766,7 @@ local function buildContents(plugin, Transport, widget)
 	-- The active tab matches Transport.status.port. Removing alt/custom presets;
 	-- the list starts with the default port and grows as the user adds.
 	local endpointTabs = row(connCard, 1, 22)
-	local tabsLayout = Instance.new("UIListLayout")
-	tabsLayout.FillDirection = Enum.FillDirection.Horizontal
-	tabsLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	tabsLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-	tabsLayout.Padding = UDim.new(0, 4)
-	tabsLayout.Parent = endpointTabs
+	local tabsLayout = hlist(endpointTabs, 4, Enum.VerticalAlignment.Center)
 
 	-- Saved port list, persisted as plugin setting "endpointPorts". Default is
 	-- a single tab matching the default port.
@@ -927,12 +922,7 @@ local function buildContents(plugin, Transport, widget)
 	-- Vertical stack: top line (place name) → bottom line (localhost: + port
 	-- pill). The horizontal UIListLayout inside the bottom line auto-packs the
 	-- prefix and pill flush instead of pinning the pill to the field's edge.
-	local fieldLayout = Instance.new("UIListLayout")
-	fieldLayout.FillDirection = Enum.FillDirection.Vertical
-	fieldLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-	fieldLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	fieldLayout.Padding = UDim.new(0, 2)
-	fieldLayout.Parent = endpointField
+	local fieldLayout = vlist(endpointField, 2, Enum.VerticalAlignment.Center)
 
 	-- Top line: the place name (bold), the card's dominant element. The
 	-- activity badge that used to sit here now lives in the Status card.
@@ -942,12 +932,7 @@ local function buildContents(plugin, Transport, widget)
 	topLine.LayoutOrder = 1
 	topLine.Parent = endpointField
 
-	local topLayout = Instance.new("UIListLayout")
-	topLayout.FillDirection = Enum.FillDirection.Horizontal
-	topLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	topLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-	topLayout.Padding = UDim.new(0, 6)
-	topLayout.Parent = topLine
+	local topLayout = hlist(topLine, 6, Enum.VerticalAlignment.Center)
 
 	local placeLabel = text(topLine, {
 		Font = Enum.Font.GothamBold,
@@ -965,12 +950,7 @@ local function buildContents(plugin, Transport, widget)
 	bottomLine.LayoutOrder = 2
 	bottomLine.Parent = endpointField
 
-	local bottomLayout = Instance.new("UIListLayout")
-	bottomLayout.FillDirection = Enum.FillDirection.Horizontal
-	bottomLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	bottomLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-	bottomLayout.Padding = UDim.new(0, 0)
-	bottomLayout.Parent = bottomLine
+	local bottomLayout = hlist(bottomLine, 0, Enum.VerticalAlignment.Center)
 
 	local hostPrefix = text(bottomLine, {
 		Font = Enum.Font.Code,
@@ -1279,13 +1259,7 @@ local function buildContents(plugin, Transport, widget)
 		padding(tile, 9)
 
 		-- Value + caption, centred as a group.
-		local stack = Instance.new("UIListLayout")
-		stack.FillDirection = Enum.FillDirection.Vertical
-		stack.SortOrder = Enum.SortOrder.LayoutOrder
-		stack.HorizontalAlignment = Enum.HorizontalAlignment.Center
-		stack.VerticalAlignment = Enum.VerticalAlignment.Center
-		stack.Padding = UDim.new(0, 3)
-		stack.Parent = tile
+		local stack = vlist(tile, 3, Enum.VerticalAlignment.Center, Enum.HorizontalAlignment.Center)
 
 		-- Value: the focal point — big, bold, centred.
 		local val = text(tile, {
@@ -1492,12 +1466,7 @@ local function buildContents(plugin, Transport, widget)
 	-- Horizontal flex: the two buttons each take an equal share of the row,
 	-- separated by an 8px gap. UIFlexItem (Fill) on each gives the even split
 	-- without hard-coding widths against the panel's variable width.
-	local footerLayout = Instance.new("UIListLayout")
-	footerLayout.FillDirection = Enum.FillDirection.Horizontal
-	footerLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	footerLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-	footerLayout.Padding = UDim.new(0, 8)
-	footerLayout.Parent = footer
+	local footerLayout = hlist(footer, 8, Enum.VerticalAlignment.Center)
 
 	-- footerButton: the shared polished style for both footer buttons —
 	-- GothamBold, full footer height, crisp 8px corners, snug padding. The
@@ -1514,10 +1483,7 @@ local function buildContents(plugin, Transport, widget)
 		b.LayoutOrder = layoutOrder
 		b.Parent = footer
 		rounded(b, 8)
-		local pad = Instance.new("UIPadding")
-		pad.PaddingLeft = UDim.new(0, 12)
-		pad.PaddingRight = UDim.new(0, 12)
-		pad.Parent = b
+		padding(b, 0, { left = 12, right = 12 })
 		-- Even split: each button fills an equal share of the footer row.
 		local flex = Instance.new("UIFlexItem")
 		flex.FlexMode = Enum.UIFlexMode.Fill

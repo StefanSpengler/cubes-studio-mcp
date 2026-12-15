@@ -21,6 +21,7 @@ import { SessionMemory } from "./memory.js";
 import { assessDestructiveness, batchIdsOf, externalTarget } from "./safety.js";
 import { suggestNext } from "./suggest.js";
 import { SourceMap } from "./sourcemap.js";
+import { mirrorFor } from "./code-mirror.js";
 import { screenshotTool } from "./vision.js";
 import { loadProfile } from "./profile.js";
 import { validateArgs, invalidArgsPayload } from "./validate.js";
@@ -173,7 +174,7 @@ const CORE_TOOL_DEFS: Record<string, Tool> = {
   run_code: {
     name: "run_code",
     description:
-      "Escape hatch + code-mode workflow runner. Run arbitrary Luau inside Studio (plugin context, elevated permissions). PREFER this over many `mutate` calls when you need 3+ ops in a row — one round-trip beats N, and intermediate results stay in the Studio sandbox instead of passing through your context. A preloaded `__MCP` helper table is in scope: refFor(inst), resolve(refOrPath), query(selector), read(args), mutate(args), decode(json), serialize(value), diagnostics(n), viewport(limit), waypoint(name, fn). Wrap multi-step work in `__MCP.waypoint('your-label', function() ... end)` for one atomic undo step. Use `return <value>` to get JSON back. Example: `return __MCP.waypoint('build', function() local m = Instance.new('Model'); m.Parent = workspace; return { ref = __MCP.refFor(m) } end)`.",
+      "Escape hatch + code-mode workflow runner. Run arbitrary Luau inside Studio (plugin context, elevated permissions). PREFER this over many `mutate` calls when you need 3+ ops in a row — one round-trip beats N, and intermediate results stay in the Studio sandbox instead of passing through your context. A preloaded `__MCP` helper table is in scope: refFor(inst), resolve(refOrPath), query(selector), read(args), mutate(args), decode(json), serialize(value), diagnostics(n), viewport(limit), waypoint(name, fn). Wrap multi-step work in `__MCP.waypoint('your-label', function() ... end)` for one atomic undo step. Use `return <value>` to get JSON back.",
     inputSchema: {
       type: "object",
       properties: {
@@ -363,6 +364,9 @@ export function createMcpServer(bridge: StudioTransport, opts: ServerOptions = {
   if (sourcemap.loaded) {
     console.error(`[cubes-mcp] Rojo sourcemap loaded from ${sourcemap.sourcePath}`);
   }
+  // Does nothing until a place has been opted in with `code_mirror start`. Not in
+  // the read-only build: it writes files.
+  if (!readOnly) mirrorFor(bridge).start();
 
   const server = new Server(
     { name: readOnly ? "cubes-studio-mcp-inspector" : "cubes-studio-mcp", version: "0.3.1" },

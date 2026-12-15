@@ -1338,9 +1338,7 @@ export class StudioBridge implements StudioTransport {
   }
 
   private static deny(res: ServerResponse, failure: GuardFailure): void {
-    res.statusCode = failure.status;
-    res.setHeader("content-type", "application/json");
-    res.end(JSON.stringify({ error: failure.code, message: failure.message }));
+    sendJson(res, failure.status, { error: failure.code, message: failure.message });
   }
 
   // ------------------------------------------------------------------------
@@ -1366,9 +1364,7 @@ export class StudioBridge implements StudioTransport {
         return StudioBridge.deny(res, failure);
       }
       const authed = !failure;
-      res.setHeader("content-type", "application/json");
-      res.end(
-        JSON.stringify({
+      sendJson(res, 200, {
           ok: true,
           connected: this.connected,
           transport: this.transportKind,
@@ -1393,8 +1389,7 @@ export class StudioBridge implements StudioTransport {
           diagnosis: authed ? this.diagnosis : undefined,
           problem: authed && !this.connected ? this.describeDisconnect() : undefined,
           detail: authed ? undefined : "Send the bridge token to see why Studio is not connected.",
-        }),
-      );
+        });
       return;
     }
 
@@ -1413,35 +1408,72 @@ export class StudioBridge implements StudioTransport {
     if (url === "/poll") return this.routePoll(req, res);
     if (url === "/result") return this.routeResult(req, res);
     if (url === "/rpc") return this.routeRpc(req, res);
+    if (url === "/mirror") return this.routeMirror(req, res);
 
     res.statusCode = 404;
     res.end();
   }
 
+  /**
+   * Script changes pushed by the code mirror's watcher (src/code-mirror.ts).
+   *
+   * Data in, files out: nothing here reaches Studio, so the write toggle does
+   * not apply. With no mirror listening the answer is `stop`, which makes a
+   * leftover watcher shut itself down.
+   */
+  private async routeMirror(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const body = await readJson(req);
+    if (!body.ok) {
+      sendJson(res, 400, { error: body.code, message: body.message });
+      return;
+    }
+    if (!this.pushHandler) {
+      sendJson(res, 200, { ok: false, stop: true });
+      return;
+    }
+    try {
+      sendJson(res, 200, await this.pushHandler(body.value));
+    } catch (err) {
+      sendJson(res, 200, { ok: false, error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+
+  private pushHandler: ((body: unknown) => Promise<unknown>) | null = null;
+
+  onPush(handler: ((body: unknown) => Promise<unknown>) | null): void {
+    this.pushHandler = handler;
+  }
+
+  /**
+   * `owner` is false while another copy of this server holds the port: pushes
+   * then arrive at that copy, so it is the one that has to run the mirror.
+   */
+  pushEndpoint(): { url: string; token: string; owner: boolean } | null {
+    return {
+      url: `http://127.0.0.1:${this.boundPort}/mirror`,
+      token: this.allowUnauthenticated ? "" : this.token,
+      owner: !this.proxying,
+    };
+  }
+
   private async routePoll(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const body = await readJson(req);
     if (!body.ok) {
-      res.statusCode = 400;
-      res.setHeader("content-type", "application/json");
-      res.end(JSON.stringify({ error: body.code, message: body.message }));
+      sendJson(res, 400, { error: body.code, message: body.message });
       return;
     }
     const got: number | null = typeof body.value?.protocol === "number" ? body.value.protocol : null;
     const ok = got !== null && protocolSupported(got);
     this.noteHandshake(got, ok);
     if (!ok) {
-      res.statusCode = 426;
-      res.setHeader("content-type", "application/json");
-      res.end(
-        JSON.stringify({
-          error: "protocol_mismatch",
-          supported: [MIN_PROTOCOL_VERSION, MAX_PROTOCOL_VERSION],
-          got,
-          message:
-            `Cubes MCP plugin protocol ${got ?? "missing"} is outside the supported range ` +
-            `${MIN_PROTOCOL_VERSION}-${MAX_PROTOCOL_VERSION}. Rebuild the plugin and restart Studio.`,
-        }),
-      );
+      sendJson(res, 426, {
+        error: "protocol_mismatch",
+        supported: [MIN_PROTOCOL_VERSION, MAX_PROTOCOL_VERSION],
+        got,
+        message:
+          `Cubes MCP plugin protocol ${got ?? "missing"} is outside the supported range ` +
+          `${MIN_PROTOCOL_VERSION}-${MAX_PROTOCOL_VERSION}. Rebuild the plugin and restart Studio.`,
+      });
       return;
     }
     // A missing field means "off", never "unchanged" — a reconnecting plugin must
@@ -1473,9 +1505,7 @@ export class StudioBridge implements StudioTransport {
           error: { code: body.code, message: body.message },
         });
       }
-      res.statusCode = 400;
-      res.setHeader("content-type", "application/json");
-      res.end(JSON.stringify({ error: body.code, message: body.message }));
+      sendJson(res, 400, { error: body.code, message: body.message });
       return;
     }
     this.lastSeen = Date.now();
@@ -1496,25 +1526,18 @@ export class StudioBridge implements StudioTransport {
   private async routeRpc(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const body = await readJson(req);
     if (!body.ok) {
-      res.statusCode = 400;
-      res.setHeader("content-type", "application/json");
-      res.end(JSON.stringify({ error: body.code, message: body.message }));
+      sendJson(res, 400, { error: body.code, message: body.message });
       return;
     }
     const tool = body.value?.tool;
     const args = body.value?.args ?? {};
     if (typeof tool !== "string") {
-      res.statusCode = 400;
-      res.setHeader("content-type", "application/json");
-      res.end(JSON.stringify({ error: "missing_tool" }));
+      sendJson(res, 400, { error: "missing_tool" });
       return;
     }
     const target = typeof body.value?.target === "string" ? body.value.target : undefined;
     if (!this.readOnlyCommands.has(tool) && (this.readOnly || !this.writesAllowed(target ?? this.chosenWindow ?? undefined))) {
-      res.statusCode = 403;
-      res.setHeader("content-type", "application/json");
-      res.end(
-        JSON.stringify({
+      sendJson(res, 403, {
           error: this.readOnly ? "read_only_build" : "write_mode_disabled",
           tool,
           hint: this.readOnly
@@ -1523,8 +1546,7 @@ export class StudioBridge implements StudioTransport {
               ? "CUBES_MCP_ALLOW_UNAUTHENTICATED=1 forces writes off; the panel toggle cannot " +
                 "be trusted without a token. Unset it and give the plugin the bridge token."
               : "Open the Cubes MCP panel in Roblox Studio and enable 'Allow writes', then retry.",
-        }),
-      );
+        });
       return;
     }
     // Optional, so a plain /rpc call behaves as before. A copy of this server that
@@ -1537,19 +1559,14 @@ export class StudioBridge implements StudioTransport {
         : undefined;
     try {
       const result = await this.send(tool, args as Record<string, unknown>, timeoutMs, target);
-      res.setHeader("content-type", "application/json");
-      res.end(JSON.stringify({ ok: true, result }));
+      sendJson(res, 200, { ok: true, result });
     } catch (err: any) {
-      res.statusCode = 500;
-      res.setHeader("content-type", "application/json");
-      res.end(
-        JSON.stringify({
-          ok: false,
-          error: err?.code ?? "error",
-          message: err?.message ?? String(err),
-          detail: err?.detail,
-        }),
-      );
+      sendJson(res, 500, {
+        ok: false,
+        error: err?.code ?? "error",
+        message: err?.message ?? String(err),
+        detail: err?.detail,
+      });
     }
   }
 
@@ -1647,6 +1664,12 @@ export class StudioBridge implements StudioTransport {
 type JsonBody =
   | { ok: true; value: any }
   | { ok: false; code: string; message: string };
+
+function sendJson(res: ServerResponse, status: number, body: unknown): void {
+  res.statusCode = status;
+  res.setHeader("content-type", "application/json");
+  res.end(JSON.stringify(body));
+}
 
 function headerString(req: IncomingMessage, name: string): string {
   const v = req.headers[name];

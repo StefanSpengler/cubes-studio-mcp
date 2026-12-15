@@ -16,7 +16,11 @@ POST /poll     -> { protocol, writeEnabled, instanceId, placeId, placeName }   l
 POST /result   -> { id, ok, result | error }
 POST /rpc      -> out-of-band tool call, deny-by-default
 POST /health
+POST /mirror   -> script changes pushed by the code mirror's watcher (docs/CODE-MIRROR.md)
 ```
+
+`/mirror` is not something a plugin implements. The server evals the watcher
+into the plugin itself, so a plugin that can run `eval` already supports it.
 
 Every route needs `Authorization: Bearer <token>`, no `Origin` header, a
 loopback `Host`, and `Content-Type: application/json`.

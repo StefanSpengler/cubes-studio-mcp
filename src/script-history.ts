@@ -17,9 +17,10 @@
  */
 
 import { createHash } from "node:crypto";
-import { appendFile, mkdir, open, readFile, readdir, rename, stat, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, open, readFile, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { stateDir } from "./paths.js";
+import { atomicWrite } from "./profile.js";
 
 export type HistoryAction = "before-edit" | "after-edit" | "before-delete" | "created";
 
@@ -125,9 +126,7 @@ export async function recordVersions(
     }
     if (!ok) {
       // Temp then rename, so a crash mid-write never leaves a truncated blob under the real name.
-      const tmp = `${blob}.${process.pid}.${Date.now()}.tmp`;
-      await writeFile(tmp, v.source, "utf8");
-      await rename(tmp, blob);
+      await atomicWrite(blob, v.source);
     }
     cache.blobs.add(hash);
     const entry: HistoryEntry = {

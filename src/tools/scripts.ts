@@ -1,5 +1,7 @@
 import { type ToolContext, type ToolEntry, evalTool, localTool, pipelineTool, luaJson } from "../registry.js";
 import { type HistoryEntry, latestPlaceKey, lineDiff, placeKeyOf, readBlob, readIndex } from "../script-history.js";
+import { resolveTargetLua } from "./_luau-helpers.js";
+import { mirrorFor } from "../code-mirror.js";
 
 /**
  * Which place's history to read: the open place when Studio answers, otherwise
@@ -173,8 +175,7 @@ return {
       const read = (await ctx.bridge.send("eval", {
         luau: `
 local a = __MCP.decode(${luaJson({ target })})
-local inst = __MCP.resolve(a.target)
-if not inst then return { error = "not_found", target = a.target } end
+${resolveTargetLua}
 if not inst:IsA("LuaSourceContainer") then
   return { error = "not_a_script", class = inst.ClassName }
 end
@@ -258,8 +259,7 @@ return { path = inst:GetFullName(), ref = __MCP.refFor(inst), source = inst.Sour
     },
     (args) => `
 local a = __MCP.decode(${luaJson(args)})
-local inst = __MCP.resolve(a.target)
-if not inst then return { error = "not_found", target = a.target } end
+${resolveTargetLua}
 if not inst:IsA("LuaSourceContainer") then
   return { error = "not_a_script", class = inst.ClassName, hint = "script_read only works on Script / LocalScript / ModuleScript." }
 end
@@ -440,6 +440,50 @@ return { exists = inst ~= nil and inst:IsA("LuaSourceContainer"), parentExists =
         recreated: op.op === "create",
         result,
       };
+    },
+  ),
+  localTool(
+    {
+      // Writes a folder on disk and runs git and luau-lsp. The only thing it sends
+      // Studio is the mirror's own watcher, which reads. See src/code-mirror.ts.
+      // `network`: with push on, every commit is followed by a git push.
+      effects: { state: true, process: true, network: "write" },
+      name: "code_mirror",
+      category: "scripts",
+      subcategories: ["mirror", "files", "git", "history", "typecheck"],
+      keywords: ["mirror", "sync", "files", "disk", "folder", "git", "commit", "save", "backup", "export", "typecheck", "grep"],
+      description:
+        "Scripts as files on disk, kept current live, with git history. start {dir} once per place; save {message} names a commit and returns new type errors.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          action: { type: "string", enum: ["status", "start", "save", "check", "stop"] },
+          dir: { type: "string", description: "Absolute path." },
+          ignore: { type: "array", items: { type: "string" }, description: "Dotted paths to skip." },
+          push: { type: "boolean" },
+          message: { type: "string" },
+        },
+      },
+    },
+    async (args, ctx) => {
+      const mirror = mirrorFor(ctx.bridge);
+      switch (args.action ?? "status") {
+        case "start":
+          if (typeof args.dir !== "string" || args.dir.trim() === "") return { error: "dir_required" };
+          return mirror.enable(args.dir.trim(), {
+            ignore: Array.isArray(args.ignore) ? args.ignore.map(String) : undefined,
+            push: args.push === true,
+          });
+        case "save":
+          if (typeof args.message !== "string" || args.message.trim() === "") return { error: "message_required" };
+          return mirror.save(args.message);
+        case "check":
+          return mirror.checkNow();
+        case "stop":
+          return mirror.disable();
+        default:
+          return mirror.status();
+      }
     },
   ),
 ];

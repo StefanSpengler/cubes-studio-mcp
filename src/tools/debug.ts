@@ -1,4 +1,5 @@
 import { type ToolEntry, evalTool, luaJson } from "../registry.js";
+import { dbgAutoClearLua, getDbgLua, resolveTargetLua } from "./_luau-helpers.js";
 
 /**
  * Visual debugging overlays and error introspection.
@@ -19,7 +20,7 @@ export const DEBUG_TOOLS: ToolEntry[] = [
       subcategories: ["visualize", "overlay"],
       keywords: ["highlight", "outline", "color", "overlay", "mark", "see", "find", "show", "debug"],
       description:
-        "Add a colored Highlight overlay to instances so a screenshot shows exactly which parts a change targets. AlwaysOnTop, parented under Workspace._CubesMCPDebug. duration>0 auto-clears after N seconds.",
+        "Add a colored Highlight overlay to instances so a screenshot shows exactly which parts a change targets. duration>0 auto-clears after N seconds.",
       inputSchema: {
         type: "object",
         properties: {
@@ -36,11 +37,7 @@ export const DEBUG_TOOLS: ToolEntry[] = [
     (args) => `
 local a = __MCP.decode(${luaJson(args)})
 local Workspace = game:GetService("Workspace")
-local function getDbg()
-  local f = Workspace:FindFirstChild("_CubesMCPDebug")
-  if not f then f = Instance.new("Folder"); f.Name = "_CubesMCPDebug"; f.Archivable = false; f.Parent = Workspace end
-  return f
-end
+${getDbgLua}
 local function parseRGB(s, dr, dg, db)
   if type(s) ~= "string" then return Color3.fromRGB(dr, dg, db) end
   local r, g, b = string.match(s, "(%-?[%d%.]+)%D+(%-?[%d%.]+)%D+(%-?[%d%.]+)")
@@ -69,10 +66,7 @@ for _, t in ipairs(a.targets or {}) do
     marked[#marked + 1] = inst:GetFullName()
   end
 end
-local dur = tonumber(a.duration)
-if dur and dur > 0 then
-  task.delay(dur, function() if folder.Parent then folder:Destroy() end end)
-end
+${dbgAutoClearLua}
 return { highlighted = marked, count = #marked }
 `,
   ),
@@ -103,11 +97,7 @@ return { highlighted = marked, count = #marked }
     (args) => `
 local a = __MCP.decode(${luaJson(args)})
 local Workspace = game:GetService("Workspace")
-local function getDbg()
-  local f = Workspace:FindFirstChild("_CubesMCPDebug")
-  if not f then f = Instance.new("Folder"); f.Name = "_CubesMCPDebug"; f.Archivable = false; f.Parent = Workspace end
-  return f
-end
+${getDbgLua}
 local folder = getDbg()
 if a.clear ~= false then
   for _, c in ipairs(folder:GetChildren()) do
@@ -132,10 +122,7 @@ for _, t in ipairs(a.targets or {}) do
     boxed[#boxed + 1] = inst:GetFullName()
   end
 end
-local dur = tonumber(a.duration)
-if dur and dur > 0 then
-  task.delay(dur, function() if folder.Parent then folder:Destroy() end end)
-end
+${dbgAutoClearLua}
 return { bounded = boxed, count = #boxed }
 `,
   ),
@@ -178,11 +165,7 @@ return { bounded = boxed, count = #boxed }
     (args) => `
 local a = __MCP.decode(${luaJson(args)})
 local Workspace = game:GetService("Workspace")
-local function getDbg()
-  local f = Workspace:FindFirstChild("_CubesMCPDebug")
-  if not f then f = Instance.new("Folder"); f.Name = "_CubesMCPDebug"; f.Archivable = false; f.Parent = Workspace end
-  return f
-end
+${getDbgLua}
 local folder = getDbg()
 if a.clear ~= false then
   for _, c in ipairs(folder:GetChildren()) do
@@ -232,10 +215,7 @@ for _, spec in ipairs(a.labels or {}) do
     bb.Adornee = anchor; bb.Parent = anchor; placed += 1
   end
 end
-local dur = tonumber(a.duration)
-if dur and dur > 0 then
-  task.delay(dur, function() if folder.Parent then folder:Destroy() end end)
-end
+${dbgAutoClearLua}
 return { placed = placed }
 `,
   ),
@@ -266,11 +246,7 @@ return { placed = placed }
     (args) => `
 local a = __MCP.decode(${luaJson(args)})
 local Workspace = game:GetService("Workspace")
-local function getDbg()
-  local f = Workspace:FindFirstChild("_CubesMCPDebug")
-  if not f then f = Instance.new("Folder"); f.Name = "_CubesMCPDebug"; f.Archivable = false; f.Parent = Workspace end
-  return f
-end
+${getDbgLua}
 local folder = getDbg()
 if a.clear ~= false then
   for _, c in ipairs(folder:GetChildren()) do
@@ -316,10 +292,7 @@ end
 arrow("X", Vector3.new(1, 0, 0), Color3.fromRGB(230, 80, 80))
 arrow("Y", Vector3.new(0, 1, 0), Color3.fromRGB(80, 220, 120))
 arrow("Z", Vector3.new(0, 0, 1), Color3.fromRGB(90, 150, 235))
-local dur = tonumber(a.duration)
-if dur and dur > 0 then
-  task.delay(dur, function() if folder.Parent then folder:Destroy() end end)
-end
+${dbgAutoClearLua}
 return { at = { origin.X, origin.Y, origin.Z }, length = length }
 `,
   ),
@@ -510,7 +483,7 @@ export const BREAKPOINT_TOOLS: ToolEntry[] = [
       subcategories: ["debugger", "inspect", "trace"],
       keywords: ["breakpoint", "debug", "trace", "line", "hit", "watch", "log", "pause", "step"],
       description:
-        "Set a breakpoint on a script line WITHOUT pausing the VM: it records the hit and execution continues. Optional condition and log expression. Turns a breakpoint into a log line you did not have to edit the script to add.",
+        "Set a breakpoint on a script line WITHOUT pausing the VM: it records the hit and execution continues. Optional condition and log expression.",
       inputSchema: {
         type: "object",
         properties: {
@@ -525,8 +498,7 @@ export const BREAKPOINT_TOOLS: ToolEntry[] = [
     },
     (args) => `
 local a = __MCP.decode(${luaJson(args)})
-local inst = __MCP.resolve(a.target)
-if not inst then return { error = "not_found", target = a.target } end
+${resolveTargetLua}
 if not inst:IsA("LuaSourceContainer") then return { error = "not_a_script", class = inst.ClassName } end
 
 local manager = game:GetService("DebuggerManager")
