@@ -67,7 +67,7 @@ export interface StudioTransport {
    * being asked (the code mirror's watcher). Null when the transport cannot
    * receive it. The token is handed to Studio-side code the server wrote itself.
    */
-  pushEndpoint?(): { url: string; token: string } | null;
+  pushEndpoint?(): { url: string; token: string; owner?: boolean } | null;
   /** Who receives what arrives at `pushEndpoint`; its answer is sent back. Null to stop. */
   onPush?(handler: ((body: unknown) => Promise<unknown>) | null): void;
 }

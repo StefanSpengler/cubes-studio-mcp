@@ -66,6 +66,8 @@ describe("mirror paths", () => {
     assert.equal(relPathOf(entry(1, "Workspace.a/b:c.X")), "Workspace/a_b_c/X.luau");
     assert.equal(relPathOf({ segs: ["Workspace", "..", "X"], ext: "luau", dir: false }), "Workspace/_/X.luau");
     assert.equal(relPathOf({ segs: ["Workspace", "con", "nul"], ext: "luau", dir: false }), "Workspace/_con/_nul.luau");
+    // Windows reserves `con.anything` too, and git will not add a path through `.git`.
+    assert.equal(relPathOf({ segs: ["Workspace", "con.foo", ".git", "X"], ext: "luau", dir: false }), "Workspace/_con.foo/_.git/X.luau");
   });
 
   test("a second script with the same path gets a numbered name", () => {
@@ -151,6 +153,48 @@ describe("mirror watcher", () => {
     await push({});
     await mirror.tick();
     assert.equal(transport.sent.length, 1);
+  });
+
+  test("a session that does not hold the bridge port leaves the mirror to the one that does", async () => {
+    const { mirror, transport } = setup();
+    transport.pushEndpoint = () => ({ url: "http://127.0.0.1:1/mirror", token: "tok", owner: false });
+    await mirror.tick();
+    assert.equal(transport.sent.length, 0);
+  });
+
+  test("once a folder stops being a mirror, no new watcher is sent into it", async () => {
+    const { mirror, transport, push } = setup({ marker: false });
+    await mirror.tick();
+    assert.equal(transport.sent.length, 1);
+    await push({ full: true, index: [entry(1, "Workspace.A")], changed: [{ id: 1, source: "1" }] });
+    // Make the mirror as eager as it can be: it still must not inject again.
+    mirror.staleMs = 0;
+    mirror.lastInject = 0;
+    await mirror.tick();
+    assert.equal(transport.sent.length, 1);
+  });
+
+  test("an unpublished place is refused: they are only told apart by name", async () => {
+    const { mirror } = setup();
+    const file = join(TEST_STATE_DIR, "mirror.json");
+    const config = JSON.parse(readFileSync(file, "utf8"));
+    config.places["unsaved-Baseplate"] = { dir: join(tmpdir(), "never-written") };
+    writeFileSync(file, JSON.stringify(config));
+    const reply = await mirror.onPush({ session: "s", placeId: 0, placeName: "Baseplate", full: true, index: [], changed: [] });
+    assert.deepEqual(reply, { ok: false, stop: true });
+  });
+
+  test("a place opted in by another session is picked up without a restart", async () => {
+    const first = setup();
+    await first.push({});
+    // `setup` writes the config file again; `first.mirror` loaded it before this place existed.
+    const second = setup();
+    const reply = await first.mirror.onPush({
+      session: "s2", placeId: second.placeId, placeName: "P", full: true,
+      index: [entry(1, "Workspace.A")], changed: [{ id: 1, source: "late" }],
+    });
+    assert.deepEqual(reply, { ok: true });
+    assert.equal(read(second.dir, "Workspace/A.luau"), "late");
   });
 
   test("the generated Luau carries its arguments as a byte-exact literal", () => {

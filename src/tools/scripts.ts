@@ -446,7 +446,8 @@ return { exists = inst ~= nil and inst:IsA("LuaSourceContainer"), parentExists =
     {
       // Writes a folder on disk and runs git and luau-lsp. The only thing it sends
       // Studio is the mirror's own watcher, which reads. See src/code-mirror.ts.
-      effects: { state: true, process: true },
+      // `network`: with push on, every commit is followed by a git push.
+      effects: { state: true, process: true, network: "write" },
       name: "code_mirror",
       category: "scripts",
       subcategories: ["mirror", "files", "git", "history", "typecheck"],

@@ -85,6 +85,10 @@ interface PlaceState {
   /** New type problems found since they were last handed to a caller. */
   problems: Problem[];
   typecheck?: string;
+  checking: Promise<void>;
+  /** Set when the folder stopped being a mirror; cleared by `start`. */
+  stopped?: boolean;
+  resynced?: boolean;
 }
 
 export function mirrorConfigFile(): string {
@@ -106,7 +110,8 @@ function cleanName(name: string): string {
   let out = "";
   for (const ch of name) out += '<>:"/\\|?*'.includes(ch) || ch.charCodeAt(0) < 32 ? "_" : ch;
   out = out.replace(/[. ]+$/, "");
-  if (out === "" || WINDOWS_RESERVED.test(out)) out = `_${out}`;
+  // Windows reserves `con` and `con.anything` alike, and git will not add a path through `.git`.
+  if (out === "" || WINDOWS_RESERVED.test(out.split(".")[0]) || out.toLowerCase() === ".git") out = `_${out}`;
   return out;
 }
 
@@ -168,8 +173,19 @@ function resolveGit(): string | null {
 function run(bin: string, args: string[], cwd: string, timeoutMs = 30_000): Promise<{ code: number; out: string }> {
   return new Promise((done) => {
     let out = "";
-    const child = spawn(bin, args, { cwd, windowsHide: true });
-    const timer = setTimeout(() => child.kill(), timeoutMs);
+    const child = spawn(bin, args, {
+      cwd,
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "pipe"],
+      // Never wait on a person: a credential or passphrase prompt would hang the mirror.
+      env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never" },
+    });
+    // Resolved by the timer itself: on Windows a killed git can leave a helper
+    // holding the pipes, and `close` then never comes.
+    const timer = setTimeout(() => {
+      child.kill();
+      done({ code: -1, out: `timed out after ${timeoutMs} ms` });
+    }, timeoutMs);
     child.stdout.on("data", (d) => (out += d));
     child.stderr.on("data", (d) => (out += d));
     child.on("error", (err) => {
@@ -289,11 +305,11 @@ local function stop()
 	if shared.__cubesMirror == S then shared.__cubesMirror = nil end
 end
 
-local function post(body)
+local function post(payload)
 	local headers = { ["Content-Type"] = "application/json" }
 	if a.token ~= "" then headers["Authorization"] = "Bearer " .. a.token end
 	local ok, res = pcall(HttpService.RequestAsync, HttpService, {
-		Url = a.url, Method = "POST", Headers = headers, Body = HttpService:JSONEncode(body),
+		Url = a.url, Method = "POST", Headers = headers, Body = payload,
 	})
 	if not ok or not res.Success then return nil end
 	local decoded, reply = pcall(HttpService.JSONDecode, HttpService, res.Body)
@@ -333,10 +349,12 @@ local function flush()
 		end
 		table.insert(sent, inst)
 	end
+	-- Encoded first: if that fails, nothing has been marked as sent.
+	local payload = HttpService:JSONEncode(body)
 	-- Cleared before the request, so an edit made while it is in flight counts as new.
 	for _, inst in sent do S.dirty[inst] = nil end
 	S.structure = false
-	local reply = post(body)
+	local reply = post(payload)
 	if S.dead then return "dead" end
 	if not reply or reply.ok ~= true then
 		for _, inst in sent do
@@ -359,17 +377,20 @@ task.spawn(function()
 			failures += 1
 			if failures >= 24 then stop() break end
 			task.wait(5)
-		elseif state ~= "more" then
-			failures = 0
+		else
+			if state ~= "idle" then failures = 0 end
 			idle = state == "idle" and idle + 1 or 0
 			if idle >= 20 then
 				idle = 0
-				if not post({ session = S.id, placeId = game.PlaceId, placeName = game.Name, changed = {} }) then
+				local beat = HttpService:JSONEncode({ session = S.id, placeId = game.PlaceId, placeName = game.Name, changed = {} })
+				if post(beat) then
+					failures = 0
+				else
 					failures += 1
 					if failures >= 6 then stop() break end
 				end
 			end
-			task.wait(1)
+			if state ~= "more" then task.wait(1) end
 		end
 	end
 end)
@@ -396,6 +417,7 @@ export class CodeMirror {
   private timer: ReturnType<typeof setInterval> | null = null;
   private ticking = false;
   private lastInject = 0;
+  private lastTickError = "";
   private readonly tickMs: number;
   private readonly quietMs: number;
   private readonly maxWaitMs: number;
@@ -448,6 +470,7 @@ export class CodeMirror {
         commitTimer: null,
         chain: Promise.resolve(),
         problems: [],
+        checking: Promise.resolve(),
       };
       this.states.set(key, st);
     }
@@ -479,17 +502,25 @@ export class CodeMirror {
     if (this.ticking) return;
     this.ticking = true;
     try {
-      await this.ensureLoaded();
+      // Read every time: another session may have opted a place in or out.
+      this.config = await loadConfig();
+      this.loaded = true;
       if (Object.keys(this.config.places).length === 0 || !this.bridge.connected) return;
+      // Pushes go to whichever server holds the port, so that one runs the mirror.
+      if (this.bridge.pushEndpoint?.()?.owner === false) return;
       const now = Date.now();
       if (now - this.lastInject < this.staleMs) return;
       const place = await this.openPlace();
-      if (!place || !this.config.places[place.key]) return;
-      if (now - this.state(place.key).lastBeat < this.staleMs) return;
+      if (!place || place.placeId === 0 || !this.config.places[place.key]) return;
+      const st = this.state(place.key);
+      if (st.stopped || now - st.lastBeat < this.staleMs) return;
       await this.inject(place.key);
+      this.lastTickError = "";
     } catch (err) {
       // A tick must never take the server down; the next one tries again.
-      console.error(`[cubes-mcp] code mirror: ${err instanceof Error ? err.message : String(err)}`);
+      const text = err instanceof Error ? err.message : String(err);
+      if (text !== this.lastTickError) console.error(`[cubes-mcp] code mirror: ${text}`);
+      this.lastTickError = text;
     } finally {
       this.ticking = false;
     }
@@ -502,7 +533,7 @@ export class CodeMirror {
     const cfg = this.config.places[key];
     return this.bridge.send(
       "eval",
-      { luau: watcherLuau({ url: endpoint.url, token: endpoint.token, ignore: cfg.ignore ?? [], budget: 1_000_000 }) },
+      { luau: watcherLuau({ url: endpoint.url, token: endpoint.token, ignore: cfg.ignore ?? [], budget: 600_000 }) },
       30_000,
     );
   }
@@ -514,10 +545,15 @@ export class CodeMirror {
     if (!body || typeof body.session !== "string" || !Array.isArray(body.changed)) {
       return { ok: false, error: "bad_request" };
     }
-    const key = placeKeyOf(Number(body.placeId) || 0, String(body.placeName ?? ""));
+    const placeId = Number(body.placeId) || 0;
+    const key = placeKeyOf(placeId, String(body.placeName ?? ""));
+    // An unknown place may have been opted in by another session since the last read.
+    if (!this.config.places[key]) this.config = await loadConfig();
     const cfg = this.config.places[key];
-    if (!cfg) return { ok: false, stop: true };
+    // Unpublished places share a key by name, so one would sweep another's files.
+    if (!cfg || placeId === 0) return { ok: false, stop: true };
     const st = this.state(key);
+    if (st.stopped) return { ok: false, stop: true };
     st.lastBeat = Date.now();
     const result = st.chain.then(() => this.apply(st, cfg, body));
     st.chain = result.catch(() => {});
@@ -531,7 +567,9 @@ export class CodeMirror {
 
   private async apply(st: PlaceState, cfg: MirrorPlace, body: PushBody): Promise<PushReply> {
     if (!existsSync(join(cfg.dir, MARKER))) {
-      st.lastError = `${cfg.dir} has no ${MARKER} file, so nothing is written there.`;
+      // Remembered, so the tick does not send a new watcher every minute into a folder that is gone.
+      st.lastError = `${cfg.dir} has no ${MARKER} file, so nothing is written there. Run code_mirror start again.`;
+      st.stopped = true;
       return { ok: false, stop: true };
     }
     if (body.session !== st.session) {
@@ -539,6 +577,8 @@ export class CodeMirror {
       if (!body.full || !body.index) return { ok: false, reset: true };
       st.session = body.session;
       st.files.clear();
+      // Whatever an earlier run wrote but never committed gets picked up after this resync.
+      st.resynced = true;
     }
     if (body.changed.length === 0 && !body.index) return { ok: true };
 
@@ -590,7 +630,10 @@ export class CodeMirror {
     if (body.index) await this.sweep(st, cfg.dir);
     st.lastSync = Date.now();
     st.lastError = undefined;
-    if (st.pending.size > 0 && !body.more) this.scheduleCommit(st);
+    if ((st.pending.size > 0 || st.resynced) && !body.more) {
+      st.resynced = false;
+      this.scheduleCommit(st);
+    }
     return { ok: true };
   }
 
@@ -628,7 +671,12 @@ export class CodeMirror {
     const wait = Math.max(0, Math.min(this.quietMs, st.firstPendingAt + this.maxWaitMs - now));
     st.commitTimer = setTimeout(() => {
       st.commitTimer = null;
-      st.chain = st.chain.then(() => this.commit(st)).catch(() => {});
+      st.chain = st.chain
+        .then(() => this.commit(st))
+        .then((outcome) => {
+          if (outcome.committed) void this.queueCheck(st);
+        })
+        .catch(() => {});
     }, wait);
     st.commitTimer.unref();
   }
@@ -652,7 +700,16 @@ export class CodeMirror {
     if (!git || !inRepo) {
       outcome = { committed: false, note: git ? "the folder is not in a git repository" : "git not found" };
     } else {
-      await run(git, ["add", "-A", "--", "."], cfg.dir);
+      // A failure here (a locked index, a hook) must not lose the batch: it goes
+      // back to pending and is tried again after the next quiet spell.
+      const failed = (step: string, out: string) => {
+        for (const [rel, kind] of pending) if (!st.pending.has(rel)) st.pending.set(rel, kind);
+        st.lastError = `git ${step} failed: ${out.slice(0, 300)}`;
+        this.scheduleCommit(st);
+        return { committed: false, note: st.lastError };
+      };
+      const added = await run(git, ["add", "-A", "--", "."], cfg.dir);
+      if (added.code !== 0) return failed("add", added.out);
       const dirty = (await run(git, ["diff", "--cached", "--quiet", "--", "."], cfg.dir)).code !== 0;
       if (!dirty && !message) {
         outcome = { committed: false, note: "no changes" };
@@ -661,21 +718,25 @@ export class CodeMirror {
         // `--only` with no paths: an empty commit that leaves whatever else is staged alone.
         const args = dirty ? ["commit", "-m", text, "--", "."] : ["commit", "--only", "--allow-empty", "-m", text];
         const res = await run(git, args, cfg.dir);
-        if (res.code !== 0) {
-          st.lastError = `git commit failed: ${res.out.slice(0, 300)}`;
-          outcome = { committed: false, note: st.lastError };
-        } else {
-          outcome = { committed: true, message: text };
-          if (cfg.push) {
-            const pushed = await run(git, ["push"], cfg.dir, 60_000);
-            outcome.pushed = pushed.code === 0 ? true : pushed.out.slice(0, 200);
-          }
-          st.lastCommit = { at: new Date().toISOString(), message: text, pushed: outcome.pushed };
+        if (res.code !== 0) return failed("commit", res.out);
+        outcome = { committed: true, message: text };
+        if (cfg.push) {
+          const pushed = await run(git, ["push"], cfg.dir, 60_000);
+          outcome.pushed = pushed.code === 0 ? true : pushed.out.slice(0, 200);
         }
+        st.lastCommit = { at: new Date().toISOString(), message: text, pushed: outcome.pushed };
       }
     }
-    if (pending.size > 0 || message) await this.check(st);
     return outcome;
+  }
+
+  /**
+   * Type-check after a commit, off the write chain: a check takes seconds and
+   * the watcher's next push must not wait behind it.
+   */
+  private queueCheck(st: PlaceState): Promise<void> {
+    st.checking = st.checking.then(() => this.check(st)).catch(() => {});
+    return st.checking;
   }
 
   /** Type-check the mirror and keep whatever is new since the last check. */
@@ -707,6 +768,9 @@ export class CodeMirror {
     if (!isAbsolute(dir)) return { error: "dir_not_absolute", hint: "Pass the full path of the folder." };
     const place = await this.openPlace();
     if (!place) return { error: "no_place", hint: "Open one place in Studio, or pick a window with studio_instances." };
+    if (place.placeId === 0) {
+      return { error: "place_not_published", hint: "Publish the place first. Unpublished places are only told apart by name, so one would overwrite another's files." };
+    }
     const full = resolve(dir);
     await mkdir(full, { recursive: true });
     if (!existsSync(join(full, MARKER))) {
@@ -728,8 +792,16 @@ export class CodeMirror {
     await atomicWrite(mirrorConfigFile(), JSON.stringify(this.config, null, 2));
     this.states.delete(place.key);
     this.start();
-    const injected = (await this.inject(place.key)) as { scripts?: number } | undefined;
-    return { mirroring: place.key, dir: full, scripts: injected?.scripts ?? null };
+    // The place is opted in from here on, whatever happens next: the tick keeps trying.
+    if (this.bridge.pushEndpoint?.()?.owner === false) {
+      return { mirroring: place.key, dir: full, note: "Another session holds the Studio bridge. It starts the mirror within a minute." };
+    }
+    try {
+      const injected = (await this.inject(place.key)) as { scripts?: number } | undefined;
+      return { mirroring: place.key, dir: full, scripts: injected?.scripts ?? null };
+    } catch (err) {
+      return { mirroring: place.key, dir: full, note: `Saved, but the watcher could not be sent yet: ${err instanceof Error ? err.message : String(err)}` };
+    }
   }
 
   async disable(): Promise<Record<string, unknown>> {
@@ -755,15 +827,14 @@ export class CodeMirror {
     });
     st.chain = done.catch(() => {});
     await done;
+    await this.queueCheck(st);
     return { ...outcome, newProblems: this.takeProblems(st), typecheck: st.typecheck };
   }
 
   async checkNow(): Promise<Record<string, unknown>> {
     const st = await this.current();
     if (!st) return { error: "not_mirrored" };
-    const done = st.chain.then(() => this.check(st));
-    st.chain = done.catch(() => {});
-    await done;
+    await this.queueCheck(st);
     return { newProblems: this.takeProblems(st), typecheck: st.typecheck };
   }
 

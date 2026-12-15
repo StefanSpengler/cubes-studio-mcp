@@ -1445,8 +1445,16 @@ export class StudioBridge implements StudioTransport {
     this.pushHandler = handler;
   }
 
-  pushEndpoint(): { url: string; token: string } | null {
-    return { url: `http://127.0.0.1:${this.boundPort}/mirror`, token: this.allowUnauthenticated ? "" : this.token };
+  /**
+   * `owner` is false while another copy of this server holds the port: pushes
+   * then arrive at that copy, so it is the one that has to run the mirror.
+   */
+  pushEndpoint(): { url: string; token: string; owner: boolean } | null {
+    return {
+      url: `http://127.0.0.1:${this.boundPort}/mirror`,
+      token: this.allowUnauthenticated ? "" : this.token,
+      owner: !this.proxying,
+    };
   }
 
   private async routePoll(req: IncomingMessage, res: ServerResponse): Promise<void> {

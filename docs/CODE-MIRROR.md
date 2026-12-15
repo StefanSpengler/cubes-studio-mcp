@@ -80,6 +80,14 @@ Write the old source back with `mutate` or `script_edit`. `script_history` and
 
 ## What it does not do
 
+- The place must be published. Unpublished places are only told apart by name,
+  so one would overwrite another's files.
+- Sending the watcher needs *Allow writes* on, because it goes down the same
+  channel as `run_code`. The watcher itself only reads.
+- With several sessions open, the one that holds the bridge port runs the
+  mirror. A place opted in from another session starts within a minute.
+- Two same-named folders side by side that both hold scripts share one folder on
+  disk; their scripts get `~2` names.
 - Only scripts. Models, UI layout, properties and terrain are not mirrored.
 - Editing a mirrored file changes nothing in Studio, and the next change to that
   script overwrites it.
