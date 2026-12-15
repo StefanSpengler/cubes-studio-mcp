@@ -20,7 +20,7 @@ export const DEBUG_TOOLS: ToolEntry[] = [
       subcategories: ["visualize", "overlay"],
       keywords: ["highlight", "outline", "color", "overlay", "mark", "see", "find", "show", "debug"],
       description:
-        "Add a colored Highlight overlay to instances so a screenshot shows exactly which parts a change targets. AlwaysOnTop, parented under Workspace._CubesMCPDebug. duration>0 auto-clears after N seconds.",
+        "Add a colored Highlight overlay to instances so a screenshot shows exactly which parts a change targets. duration>0 auto-clears after N seconds.",
       inputSchema: {
         type: "object",
         properties: {
@@ -483,7 +483,7 @@ export const BREAKPOINT_TOOLS: ToolEntry[] = [
       subcategories: ["debugger", "inspect", "trace"],
       keywords: ["breakpoint", "debug", "trace", "line", "hit", "watch", "log", "pause", "step"],
       description:
-        "Set a breakpoint on a script line WITHOUT pausing the VM: it records the hit and execution continues. Optional condition and log expression. Turns a breakpoint into a log line you did not have to edit the script to add.",
+        "Set a breakpoint on a script line WITHOUT pausing the VM: it records the hit and execution continues. Optional condition and log expression.",
       inputSchema: {
         type: "object",
         properties: {

@@ -26,7 +26,7 @@ export const PERF_TOOLS: ToolEntry[] = [
       subcategories: ["memory", "profile", "measure"],
       keywords: ["performance", "memory", "stats", "lag", "fps", "heartbeat", "physics", "usage", "profile", "slow"],
       description:
-        "Read live engine counters: total memory and the per-category breakdown, instance and primitive counts, heartbeat and physics step time, network throughput. Use to find out WHAT is heavy before guessing at fixes.",
+        "Read live engine counters: total memory and the per-category breakdown, instance and primitive counts, heartbeat and physics step time, network throughput.",
       inputSchema: {
         type: "object",
         properties: {

@@ -62,6 +62,14 @@ export interface StudioTransport {
   readonly chosenInstance?: string | null;
   /** True only if connected AND the user has opted into writes. */
   readonly writeEnabled: boolean;
+  /**
+   * Where code running in Studio can POST data to the server on its own, without
+   * being asked (the code mirror's watcher). Null when the transport cannot
+   * receive it. The token is handed to Studio-side code the server wrote itself.
+   */
+  pushEndpoint?(): { url: string; token: string } | null;
+  /** Who receives what arrives at `pushEndpoint`; its answer is sent back. Null to stop. */
+  onPush?(handler: ((body: unknown) => Promise<unknown>) | null): void;
 }
 
 /**

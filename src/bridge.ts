@@ -1409,9 +1409,44 @@ export class StudioBridge implements StudioTransport {
     if (url === "/poll") return this.routePoll(req, res);
     if (url === "/result") return this.routeResult(req, res);
     if (url === "/rpc") return this.routeRpc(req, res);
+    if (url === "/mirror") return this.routeMirror(req, res);
 
     res.statusCode = 404;
     res.end();
+  }
+
+  /**
+   * Script changes pushed by the code mirror's watcher (src/code-mirror.ts).
+   *
+   * Data in, files out: nothing here reaches Studio, so the write toggle does
+   * not apply. With no mirror listening the answer is `stop`, which makes a
+   * leftover watcher shut itself down.
+   */
+  private async routeMirror(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const body = await readJson(req);
+    if (!body.ok) {
+      sendJson(res, 400, { error: body.code, message: body.message });
+      return;
+    }
+    if (!this.pushHandler) {
+      sendJson(res, 200, { ok: false, stop: true });
+      return;
+    }
+    try {
+      sendJson(res, 200, await this.pushHandler(body.value));
+    } catch (err) {
+      sendJson(res, 200, { ok: false, error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+
+  private pushHandler: ((body: unknown) => Promise<unknown>) | null = null;
+
+  onPush(handler: ((body: unknown) => Promise<unknown>) | null): void {
+    this.pushHandler = handler;
+  }
+
+  pushEndpoint(): { url: string; token: string } | null {
+    return { url: `http://127.0.0.1:${this.boundPort}/mirror`, token: this.allowUnauthenticated ? "" : this.token };
   }
 
   private async routePoll(req: IncomingMessage, res: ServerResponse): Promise<void> {

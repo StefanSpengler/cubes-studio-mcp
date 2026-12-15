@@ -452,7 +452,7 @@ export const PLAYTEST_TOOLS: ToolEntry[] = [
       subcategories: ["testez", "tests", "verify"],
       keywords: ["test", "testez", "unit test", "spec", "suite", "run tests", "verify", "regression"],
       description:
-        "Run a TestEZ suite and return structured pass/fail counts + failures. Finds TestEZ automatically (ReplicatedStorage / ServerScriptService / ServerStorage) or takes an explicit testezPath. Closes the loop on 'did my change break anything'.",
+        "Run a TestEZ suite and return structured pass/fail counts + failures. Finds TestEZ automatically or takes an explicit testezPath.",
       inputSchema: {
         type: "object",
         properties: {
@@ -632,7 +632,7 @@ return {
       subcategories: ["live", "eval", "tweak"],
       keywords: ["tune", "live", "eval", "playtest", "tweak", "gravity", "walkspeed", "stats", "mid-run", "hotfix"],
       description:
-        "Run Luau in the RUNNING playtest's server DataModel: the live game, not the edit place. Tweak values mid-playtest (Gravity, WalkSpeed, enemy stats) live. `return <v>` comes back as JSON, a nil return as `{__void=true}`. Needs a playtest.",
+        "Run Luau in the RUNNING playtest's server DataModel: the live game, not the edit place. `return <v>` comes back as JSON, a nil return as `{__void=true}`. Needs a playtest.",
       inputSchema: {
         type: "object",
         properties: {
@@ -1238,7 +1238,7 @@ return { ok = true, frames = count, elapsed = os.clock() - startClock }
       subcategories: ["live", "measure"],
       keywords: ["measure", "sample", "signal", "frequency", "oscillation", "bob", "telemetry"],
       description:
-        "Sample any numeric signal every frame in the playtest client, then report amplitude, dominant frequency, how cleanly it repeats, second-harmonic ratio, roughness and cross-channel phase. Use instead of eyeballing.",
+        "Sample any numeric signal every frame in the playtest client, then report amplitude, dominant frequency, how cleanly it repeats, second-harmonic ratio, roughness and cross-channel phase.",
       inputSchema: {
         type: "object",
         properties: {
