@@ -350,16 +350,24 @@ local function flush()
 end
 
 task.spawn(function()
-	local idle = 0
+	local idle, failures = 0, 0
 	while not S.dead do
 		local ok, state = pcall(flush)
 		if not ok or state == "retry" then
+			-- Two minutes with nobody answering: the server is gone. The next one
+			-- sends a new watcher and resyncs, so this one need not wait for it.
+			failures += 1
+			if failures >= 24 then stop() break end
 			task.wait(5)
 		elseif state ~= "more" then
+			failures = 0
 			idle = state == "idle" and idle + 1 or 0
 			if idle >= 20 then
 				idle = 0
-				post({ session = S.id, placeId = game.PlaceId, placeName = game.Name, changed = {} })
+				if not post({ session = S.id, placeId = game.PlaceId, placeName = game.Name, changed = {} }) then
+					failures += 1
+					if failures >= 6 then stop() break end
+				end
 			end
 			task.wait(1)
 		end
