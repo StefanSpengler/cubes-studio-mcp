@@ -18,7 +18,7 @@
 | **Meshes and assets** | `mesh_export` bakes a model to `.obj` / `.glb` with colours, `mesh_import` loads one back as a MeshPart; Creator Store search, insert and upload |
 | **Playtest** | Start, stop and inspect playtests, drive the character, watch events, tail logs, run TestEZ, tune values live |
 | **See** | Screenshots of the Studio window itself, viewport-grounded reads with 2D bounding boxes, debug highlights and labels |
-| **Remember** | A per-place profile of style and decisions, tool-call history, macros, snapshots and diffs |
+| **Remember** | A per-place profile of style and decisions, tool-call history, macros, snapshots and diffs; `code_mirror` keeps every script as a file with git history ([CODE-MIRROR.md](CODE-MIRROR.md)) |
 | **Stay out of your way** | The activity bar says what it's doing in one word; camera, selection and camera-speed changes it made are put back when it's done |
 | **Safety** | Allow writes toggle, confirmation for destructive batches, a bearer token on the bridge, a read-only build |
 

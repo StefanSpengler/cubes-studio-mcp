@@ -67,13 +67,13 @@ This is one call from start to end:
   <img src="docs/img/call-light.svg" alt="The plugin asks for work and the server holds the question open for up to 25 seconds. The agent sends 28 changes, the plugin runs them as one undo step, and the agent gets back what changed." width="100%">
 </picture>
 
-## 91 tools, 5 at the start
+## 92 tools, 5 at the start
 
 Every tool an agent can see costs tokens. So a session starts with five, and the agent searches for the rest when it needs them.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/tools-dark.svg">
-  <img src="docs/img/tools-light.svg" alt="Five tools are loaded at the start, about 1,900 tokens. 86 more are found by searching, sorted by area. Playtest is the biggest with 29." width="100%">
+  <img src="docs/img/tools-light.svg" alt="Five tools are loaded at the start, about 1,900 tokens. 87 more are found by searching, sorted by area. Playtest is the biggest with 29." width="100%">
 </picture>
 
 There's more on the tools in [docs/REFERENCE.md](docs/REFERENCE.md).
