@@ -2,6 +2,7 @@ import { type ToolContext, type ToolEntry, evalTool, localTool, pipelineTool, lu
 import { type HistoryEntry, latestPlaceKey, lineDiff, placeKeyOf, readBlob, readIndex } from "../script-history.js";
 import { resolveTargetLua } from "./_luau-helpers.js";
 import { mirrorFor } from "../code-mirror.js";
+import { markScriptRead, scriptReadAt } from "../agents.js";
 
 /**
  * Which place's history to read: the open place when Studio answers, otherwise
@@ -171,6 +172,7 @@ return {
       if (!target) return { error: "bad_args", hint: "script_edit needs a 'target'." };
       if (edits.length === 0) return { error: "bad_args", hint: "edits must be a non-empty array." };
 
+      const readStartedAt = Date.now();
       // Read the live source (read-only — safe with writes off).
       const read = (await ctx.bridge.send("eval", {
         luau: `
@@ -219,6 +221,11 @@ return { path = inst:GetFullName(), ref = __MCP.refFor(inst), source = inst.Sour
 
       // One `set` op carrying the finished source: picks up the destructiveness
       // gate and the selene lint, exactly like a hand-written mutate would.
+      // The edits were applied to the text just read, so nothing newer can be
+      // lost. Counted as read for this write only: an edit that fails must not
+      // leave the script open to a whole rewrite from an older copy.
+      const readBefore = read.path ? scriptReadAt(read.path) : 0;
+      if (read.path) markScriptRead(read.path, readStartedAt);
       const result = await ctx.handleMutate({
         ops: [{ op: "set", target, props: { Source: source } }],
         confirm: args.confirm === true,
@@ -227,6 +234,7 @@ return { path = inst:GetFullName(), ref = __MCP.refFor(inst), source = inst.Sour
       // At the top level too: that is the only place the server looks when it
       // flags a call as failed, same as script_restore below.
       const failed = !!(result && typeof result === "object" && "error" in result);
+      if (failed && read.path) markScriptRead(read.path, readBefore);
       return {
         ...(failed ? { error: (result as { error: unknown }).error } : {}),
         edited: !failed,

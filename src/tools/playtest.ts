@@ -1,5 +1,6 @@
-import { type ToolEntry, commandTool, evalTool, dispatchTool, localTool, luaJson, timeoutFor } from "../registry.js";
+import { type ToolContext, type ToolEntry, commandTool, evalTool, dispatchTool, localTool, luaJson, timeoutFor } from "../registry.js";
 import { analyzeSignals } from "../signal.js";
+import { activeAgents, claimPlaytest, otherPlaytestOwner, releasePlaytest } from "../agents.js";
 import { objectResult } from "../output-schema.js";
 
 /**
@@ -444,6 +445,62 @@ return {
 `;
 }
 
+/** None of the lifecycle commands yields past the default transport budget. */
+const PLAY_META = {};
+
+/**
+ * One playtest, several agents (agents.ts). Starting or stopping a playtest
+ * another agent started would end its test half way, so both are refused while
+ * that agent is still around. Checked against Studio first: a playtest the user
+ * stopped by hand, or one that crashed, belongs to nobody.
+ */
+async function ownedByAnother(ctx: ToolContext, doing: "start" | "stop"): Promise<Record<string, unknown> | null> {
+  const owner = await otherPlaytestOwner();
+  if (!owner) return null;
+  let live = true;
+  try {
+    const state = (await ctx.bridge.send("playtest_result", {})) as { running?: boolean; busLive?: boolean } | undefined;
+    live = !!(state?.running || state?.busLive);
+  } catch {
+    // Studio did not answer. Keep the claim: refusing is the safe side.
+  }
+  if (!live) {
+    await releasePlaytest();
+    return null;
+  }
+  return {
+    error: "playtest_owned",
+    owner: owner.owner,
+    startedSecondsAgo: owner.startedSecondsAgo,
+    ownerQuietSeconds: owner.quietSeconds,
+    hint:
+      `Another agent started this playtest and is still using it, so you cannot ${doing} one. ` +
+      "Test inside it (client_eval, player_input, tune) or wait: it frees when that agent stops it " +
+      "or makes no call for 5 minutes.",
+  };
+}
+
+function failed(result: unknown): boolean {
+  return !!result && typeof result === "object" && "error" in result;
+}
+
+/** Start a session unless another agent holds the playtest, and claim it once it is spawning. */
+async function startOwned(ctx: ToolContext, command: string, args: Record<string, unknown>, timeoutMs: number): Promise<unknown> {
+  const refusal = await ownedByAnother(ctx, "start");
+  if (refusal) return refusal;
+  // Claimed before the start is sent: a playtest that is still coming up must
+  // not look ownerless to an agent that asks to stop it.
+  const heldBefore = await claimPlaytest();
+  try {
+    const result = await ctx.bridge.send(command, args, timeoutMs);
+    if (failed(result) && !heldBefore) await releasePlaytest();
+    return result;
+  } catch (err) {
+    if (!heldBefore) await releasePlaytest();
+    throw err;
+  }
+}
+
 export const PLAYTEST_TOOLS: ToolEntry[] = [
   evalTool(
     {
@@ -504,7 +561,7 @@ return {
 }
 `,
   ),
-  dispatchTool(
+  commandTool(
     {
       name: "playtest_play",
       category: "playtest",
@@ -517,19 +574,33 @@ return {
         properties: {
           testArgs: { description: "Optional value passed to StudioTestService:GetTestArgs() inside the session." },
           players: { type: "number", description: "Clients to start (1-8, default 1). 2 or more runs a local server with that many test players." },
+          fresh: { type: "boolean", description: "Throwaway save (testArgs.freshSave). Default when other agents are active." },
         },
       },
     },
     "playtest_play",
+    async (args, ctx) => {
+      const { fresh, ...rest } = (args ?? {}) as Record<string, unknown>;
+      // The user's own save is one more thing two agents would share: one resets
+      // it or gives itself money while the other is measuring. The game decides
+      // what a fresh save is; this only asks for one, and says whether it did.
+      const given = rest.testArgs;
+      const mergeable = given === undefined || (typeof given === "object" && given !== null && !Array.isArray(given));
+      const wantFresh = mergeable && (fresh === true || (fresh !== false && (await activeAgents()) > 1));
+      if (wantFresh) rest.testArgs = { ...(given as Record<string, unknown> | undefined), freshSave: true };
+      const result = await startOwned(ctx, "playtest_play", rest, timeoutFor(PLAY_META, rest));
+      if (result && typeof result === "object" && !failed(result)) (result as Record<string, unknown>).freshSave = wantFresh;
+      return result;
+    },
   ),
-  dispatchTool(
+  commandTool(
     {
       name: "playtest_run_mode",
       category: "playtest",
       subcategories: ["lifecycle", "simulate"],
       keywords: ["playtest", "run", "mode", "server", "simulate"],
       description:
-        "Start Run mode (StudioTestService:ExecuteRunModeAsync). Server scripts execute, no Player.",
+        "Start Run mode: server scripts run, no Player.",
       inputSchema: {
         type: "object",
         properties: {
@@ -538,15 +609,16 @@ return {
       },
     },
     "playtest_run_mode",
+    (args, ctx) => startOwned(ctx, "playtest_run_mode", (args ?? {}) as Record<string, unknown>, timeoutFor(PLAY_META, args)),
   ),
-  dispatchTool(
+  commandTool(
     {
       name: "playtest_stop",
       category: "playtest",
       subcategories: ["lifecycle", "simulate"],
       keywords: ["playtest", "run", "test", "stop", "halt", "end"],
       description:
-        "End the current StudioTestService session (calls EndTest). Falls back to RunService:Stop for legacy starts. Idempotent.",
+        "End the playtest. Idempotent. Refused while another agent owns it.",
       inputSchema: {
         type: "object",
         properties: {
@@ -555,6 +627,13 @@ return {
       },
     },
     "playtest_stop",
+    async (args, ctx) => {
+      const refusal = await ownedByAnother(ctx, "stop");
+      if (refusal) return refusal;
+      const result = await ctx.bridge.send("playtest_stop", (args ?? {}) as Record<string, unknown>, timeoutFor(PLAY_META, args));
+      if (!failed(result)) await releasePlaytest();
+      return result;
+    },
   ),
   dispatchTool(
     {
@@ -576,7 +655,7 @@ return {
       subcategories: ["lifecycle", "configure"],
       keywords: ["playtest", "players", "numberofplayers", "multi", "clients"],
       description:
-        "Set TestService.NumberOfPlayers before starting a play session. Multi-client testing.",
+        "Set TestService.NumberOfPlayers before a play session.",
       inputSchema: {
         type: "object",
         properties: {

@@ -34,6 +34,8 @@ export interface HistoryEntry {
   lines: number;
   /** The MCP tool whose call produced this version. */
   tool?: string;
+  /** The agent (server copy) that wrote this source. Only on versions an agent wrote. */
+  by?: string;
 }
 
 export interface NewVersion {
@@ -103,6 +105,7 @@ export async function recordVersions(
   placeKey: string,
   versions: NewVersion[],
   tool?: string,
+  by?: string,
 ): Promise<number> {
   if (versions.length === 0) return 0;
   const dir = placeDir(placeKey);
@@ -115,6 +118,15 @@ export async function recordVersions(
     const hash = hashOf(v.source);
     if (latest.get(v.path) === hash && v.action !== "before-delete") continue;
     latest.set(v.path, hash);
+    // "Before" versions are what was found, whoever put it there; only the
+    // versions this call wrote have an author.
+    const author = by && (v.action === "after-edit" || v.action === "created") ? by : undefined;
+    const at = new Date().toISOString();
+    // Finding a script as its author left it (a "before" copy of the same
+    // source) does not make it nobody's.
+    if (author || cache.writers.get(v.path)?.hash !== hash) {
+      cache.writers.set(v.path, { hash, at, ...(author ? { by: author } : {}) });
+    }
     const blob = join(dir, "blobs", `${hash}.luau`);
     let ok = cache.blobs.has(hash);
     if (!ok) {
@@ -130,13 +142,14 @@ export async function recordVersions(
     }
     cache.blobs.add(hash);
     const entry: HistoryEntry = {
-      at: new Date().toISOString(),
+      at,
       path: v.path,
       class: v.class,
       action: v.action,
       hash,
       lines: lineCount(v.source),
       ...(tool ? { tool } : {}),
+      ...(author ? { by: author } : {}),
     };
     lines.push(JSON.stringify(entry));
   }
@@ -154,7 +167,36 @@ export async function recordVersions(
 interface IndexCache {
   offset: number;
   latest: Map<string, string>;
+  /** Newest version per path with who wrote it, for the stale-overwrite check. */
+  writers: Map<string, { hash: string; at: string; by?: string }>;
   blobs: Set<string>;
+}
+
+/**
+ * Would writing these scripts wipe another agent's change unseen?
+ *
+ * True for a script whose current source is exactly what a different agent last
+ * wrote, when this agent has not read it since. A script changed by hand in
+ * Studio has no author here and is not caught.
+ */
+export async function writtenByAnother(
+  placeKey: string,
+  current: Array<{ path: string; source: string }>,
+  me: string,
+  readAt: (path: string) => number,
+  /** Agents still working. One that has left cannot be mid-change, and its id is never reused. */
+  others: Set<string>,
+): Promise<{ path: string; by: string; secondsAgo: number } | null> {
+  if (current.length === 0 || others.size === 0) return null;
+  const cache = await syncCache(placeDir(placeKey));
+  for (const c of current) {
+    const w = cache.writers.get(c.path);
+    if (!w?.by || w.by === me || !others.has(w.by) || w.hash !== hashOf(c.source)) continue;
+    const wroteAt = Date.parse(w.at);
+    if (readAt(c.path) >= wroteAt) continue;
+    return { path: c.path, by: w.by, secondsAgo: Math.max(0, Math.round((Date.now() - wroteAt) / 1000)) };
+  }
+  return null;
 }
 const caches = new Map<string, IndexCache>();
 
@@ -168,7 +210,7 @@ async function syncCache(dir: string): Promise<IndexCache> {
   }
   let cache = caches.get(dir);
   if (!cache || size < cache.offset) {
-    cache = { offset: 0, latest: new Map(), blobs: cache?.blobs ?? new Set() };
+    cache = { offset: 0, latest: new Map(), writers: new Map(), blobs: cache?.blobs ?? new Set() };
     caches.set(dir, cache);
   }
   if (size > cache.offset) {
@@ -186,6 +228,9 @@ async function syncCache(dir: string): Promise<IndexCache> {
       try {
         const e = JSON.parse(line) as HistoryEntry;
         cache.latest.set(e.path, e.hash);
+        if (e.by || cache.writers.get(e.path)?.hash !== e.hash) {
+          cache.writers.set(e.path, { hash: e.hash, at: e.at, ...(e.by ? { by: e.by } : {}) });
+        }
       } catch {
         // A torn line from a crash mid-append, as in readIndex.
       }

@@ -230,6 +230,7 @@ describe("write gate: behaviour, not labels", () => {
     // outside world through one of these or not at all.
     const OUTWARD_MODULES = /from "node:(fs|fs\/promises|child_process|http|https|net|dgram|dns)"/;
     const ALLOWED = new Set([
+      "agents.ts", // who is active and who owns the playtest, under CUBES_MCP_HOME
       "assets.ts", // Roblox HTTP + the upload read
       "bridge.ts", // the HTTP listener itself
       "cloud.ts", // Open Cloud reads; spawns reg.exe for a key set after launch

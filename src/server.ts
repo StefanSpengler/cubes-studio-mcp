@@ -10,7 +10,8 @@ import { randomUUID } from "node:crypto";
 
 import { BridgeError, type StudioTransport } from "./transport.js";
 import { currentCall, withCall } from "./call-context.js";
-import { placeKeyOf, recordVersions, type NewVersion } from "./script-history.js";
+import { placeKeyOf, recordVersions, writtenByAnother, type NewVersion } from "./script-history.js";
+import { AGENT_ID, markScriptRead, otherActiveAgents, scriptReadAt, touch } from "./agents.js";
 import { activityFor, targetFor } from "./activity.js";
 import { Session, CORE_TOOLS, READ_ONLY_CORE_TOOLS } from "./session.js";
 import { ToolRegistry, capabilities, luaJson, outputSchemaFor, type ToolEntry } from "./registry.js";
@@ -562,6 +563,9 @@ export function createMcpServer(bridge: StudioTransport, opts: ServerOptions = {
     const args = (req.params.arguments ?? {}) as Record<string, unknown>;
     session.turn += 1;
     const startedAt = Date.now();
+    // So other agents on this Studio can tell this one is still around (agents.ts).
+    // Not in a read-only build: that one promises to write nothing to disk.
+    if (!readOnly) await touch(startedAt);
 
     const toolCtx = { bridge, memory, handleMutate, getPlaceContext, confirmWithUser };
 
@@ -629,6 +633,24 @@ export function createMcpServer(bridge: StudioTransport, opts: ServerOptions = {
       }
     } catch (err) {
       payload = errorPayload(err);
+    }
+
+    // A script this agent has just read is one it may overwrite (agents.ts).
+    if (name === "script_read" && payload && typeof payload === "object") {
+      // An eval tool's reply sits under `result`.
+      const outer = payload as { result?: unknown };
+      const read = (outer.result && typeof outer.result === "object" ? outer.result : payload) as {
+        path?: unknown;
+        error?: unknown;
+        startLine?: unknown;
+        endLine?: unknown;
+        totalLines?: unknown;
+      };
+      // Only a read of the whole script: a few lines say nothing about the rest.
+      const whole = read.startLine === 1 && typeof read.endLine === "number" && read.endLine === read.totalLines;
+      // Stamped with when the read was asked for: a write that landed while the
+      // reply was on its way back has not been seen.
+      if (typeof read.path === "string" && !read.error && whole) markScriptRead(read.path, startedAt);
     }
 
     // Every tool declares an object outputSchema, and MCP requires a result with
@@ -881,6 +903,31 @@ export function createMcpServer(bridge: StudioTransport, opts: ServerOptions = {
     // Save every script this batch overwrites or deletes BEFORE it runs, so the
     // old source survives even when Studio closes (script-history.ts).
     const history = await captureScriptHistory(args.ops as unknown[]);
+    // Two agents, one script: a whole-source write made from a read that is
+    // older than another agent's change would wipe that change without a trace.
+    if (history?.placeKey && history.overwrites.length > 0) {
+      try {
+        const clash = await writtenByAnother(
+          history.placeKey,
+          history.overwrites,
+          AGENT_ID,
+          scriptReadAt,
+          await otherActiveAgents(),
+        );
+        if (clash) {
+          return {
+            error: "script_changed_by_another_agent",
+            path: clash.path,
+            changedSecondsAgo: clash.secondsAgo,
+            hint:
+              "Another agent changed this script and you have not read it since, so this write would undo their change. " +
+              "script_read it and write again, or use script_edit, which patches the current text.",
+          };
+        }
+      } catch {
+        // The history index is unreadable. That must not block the edit.
+      }
+    }
     const result = (await bridge.send("mutate", args)) as Record<string, unknown>;
     // Plugin-side failures (e.g. mutate_failed + rolled_back, no_undo_available)
     // come back as { error, ... }. Don't dress a rolled-back failure up with
@@ -891,7 +938,7 @@ export function createMcpServer(bridge: StudioTransport, opts: ServerOptions = {
     if (history) {
       if (history.placeKey && history.after.length > 0) {
         try {
-          history.saved += await recordVersions(history.placeKey, history.after, currentCall()?.tool);
+          history.saved += await recordVersions(history.placeKey, history.after, currentCall()?.tool, AGENT_ID);
         } catch (err) {
           history.error = err instanceof Error ? err.message : String(err);
         }
@@ -920,6 +967,8 @@ export function createMcpServer(bridge: StudioTransport, opts: ServerOptions = {
   async function captureScriptHistory(ops: unknown[]): Promise<{
     placeKey: string | null;
     after: NewVersion[];
+    /** The current source of each existing script this batch overwrites. */
+    overwrites: Array<{ path: string; source: string }>;
     saved: number;
     error?: string;
   } | null> {
@@ -958,7 +1007,13 @@ export function createMcpServer(bridge: StudioTransport, opts: ServerOptions = {
     });
     if (queries.length === 0) return null;
 
-    const out = { placeKey: null as string | null, after: [] as NewVersion[], saved: 0, error: undefined as string | undefined };
+    const out = {
+      placeKey: null as string | null,
+      after: [] as NewVersion[],
+      overwrites: [] as Array<{ path: string; source: string }>,
+      saved: 0,
+      error: undefined as string | undefined,
+    };
     try {
       const snap = (await bridge.send("eval", {
         luau: `
@@ -1008,6 +1063,7 @@ return out
         });
         if (it.kind === "set") {
           out.after.push({ path: it.path, class: it.class, action: "after-edit", source: op.props.Source });
+          out.overwrites.push({ path: it.path, source: String(it.source ?? "") });
         }
       }
       out.saved = await recordVersions(out.placeKey, before, currentCall()?.tool);
