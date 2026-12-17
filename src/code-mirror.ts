@@ -25,7 +25,7 @@ import { stateDir } from "./paths.js";
 import { atomicWrite } from "./profile.js";
 import { luaJson } from "./registry.js";
 import { placeKeyOf } from "./script-history.js";
-import type { StudioTransport } from "./transport.js";
+import { mainWindows, type StudioTransport } from "./transport.js";
 import { typecheck, type Problem, type SourcemapEntry } from "./typecheck.js";
 
 /** Dropped in a mirror folder so the sweep only ever deletes inside a folder it was given. */
@@ -479,7 +479,8 @@ export class CodeMirror {
 
   /** The open place, from what the plugin reports on every poll; an eval only as a fallback. */
   private async openPlace(): Promise<{ key: string; placeId: number; placeName: string } | null> {
-    const windows = this.bridge.listInstances?.() ?? [];
+    // The photo booth is never the place being mirrored.
+    const windows = mainWindows(this.bridge.listInstances?.() ?? []);
     const chosen = this.bridge.chosenInstance;
     const win = windows.find((w) => w.id === chosen) ?? (windows.length === 1 ? windows[0] : undefined);
     if (win && typeof win.placeId === "number") {

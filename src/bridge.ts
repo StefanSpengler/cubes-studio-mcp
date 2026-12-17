@@ -8,7 +8,7 @@ import { homedir } from "node:os";
 import { currentCall, type CallInfo } from "./call-context.js";
 import { tokenFile } from "./paths.js";
 import { MAX_PROTOCOL_VERSION, MIN_PROTOCOL_VERSION, protocolSupported } from "./protocol.js";
-import { BridgeError, type StudioInstance, type StudioTransport } from "./transport.js";
+import { BridgeError, mainWindows, type StudioInstance, type StudioTransport } from "./transport.js";
 
 /** What the server knows about why it cannot reach Studio. Carries no secrets. */
 export interface BridgeDiagnosis {
@@ -113,6 +113,7 @@ const POLL_HOLD_MS = 25_000;
 const HEARTBEAT_WINDOW_MS = 30_000;
 /** Max bytes accepted on any request body. */
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
+
 /** Max commands allowed to sit in the queue before we shed load. */
 const MAX_QUEUE = 256;
 /** Bound on remembered timed-out command ids. */
@@ -542,7 +543,8 @@ export class StudioBridge implements StudioTransport {
     const live = this.listInstances();
     if (target) return live.some((i) => i.id === target && i.writeEnabled);
     if (this.proxying) return this.peer!.writeEnabled;
-    return live.length > 0 && live.every((i) => i.writeEnabled);
+    const main = mainWindows(live);
+    return main.length > 0 && main.every((i) => i.writeEnabled);
   }
 
   /**
@@ -691,7 +693,16 @@ export class StudioBridge implements StudioTransport {
         { windows: live },
       );
     }
-    if (live.length === 1) return live[0].id;
+    const main = mainWindows(live);
+    if (main.length === 1) return main[0].id;
+    if (main.length === 0) {
+      // Never the booth by default: a write meant for the game would land in a scratch place.
+      throw new BridgeError(
+        "choose_window",
+        `Only a side window is open, so nothing ran: ${open}. Open the game in Studio, or name the window to use.`,
+        { windows: live },
+      );
+    }
     throw new BridgeError(
       "choose_window",
       `${live.length} Studio windows are open, so nothing ran: ${open}. ` +

@@ -142,6 +142,37 @@ describe("studio instances", () => {
     }
   });
 
+  test("a photo booth beside the main window never takes an untargeted command", async () => {
+    const { bridge, post } = await makeBridge();
+    try {
+      const main = poll(post, { instanceId: "win-main", placeName: "Lobby" });
+      const booth = poll(post, { instanceId: "win-booth", placeName: "PhotoBooth.rbxlx" });
+      await settle();
+      const sent = bridge.send("read", {}, 300).catch((e) => e.code);
+      const got = await Promise.race([main, settle(150).then(() => "main got nothing")]);
+      assert.notEqual(got, "main got nothing", "the main window must be the default");
+      assert.equal(await Promise.race([booth, settle(80).then(() => "still parked")]), "still parked");
+      await sent;
+    } finally {
+      await bridge.stop();
+    }
+  });
+
+  test("with only a photo booth open, an untargeted command is refused", async () => {
+    const { bridge, post } = await makeBridge();
+    try {
+      const booth = poll(post, { instanceId: "win-booth", placeName: "PhotoBooth.rbxlx" });
+      await settle();
+      await assert.rejects(bridge.send("mutate", {}, 300), { code: "choose_window" });
+      assert.equal(await Promise.race([booth, settle(80).then(() => "still parked")]), "still parked");
+      const named = bridge.send("read", {}, 300, "win-booth").catch((e) => e.code);
+      assert.notEqual(await Promise.race([booth, settle(150).then(() => "booth got nothing")]), "booth got nothing");
+      await named;
+    } finally {
+      await bridge.stop();
+    }
+  });
+
   test("with several windows and none chosen, a command is refused, not guessed", async () => {
     const { bridge, post } = await makeBridge();
     try {

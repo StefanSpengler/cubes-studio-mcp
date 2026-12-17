@@ -34,6 +34,19 @@ export interface StudioInstance {
   protocol: number | null;
 }
 
+/**
+ * A window opened beside the main one for a side job: a photo booth that
+ * renders models and screens while the main place is busy. It is only ever
+ * reached by naming it, so opening one does not make every untargeted call
+ * stop and ask which window was meant.
+ */
+const SIDE_PLACE = /photo.?booth/i;
+
+/** The windows an untargeted command may land in: every one that is not a side window. */
+export function mainWindows<T extends { placeName?: string }>(live: T[]): T[] {
+  return live.filter((i) => !SIDE_PLACE.test(i.placeName ?? ""));
+}
+
 export interface StudioTransport {
   /** Queue a command for Studio and await its result. Rejects with BridgeError. */
   /**
