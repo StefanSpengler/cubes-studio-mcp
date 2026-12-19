@@ -14,6 +14,7 @@
 
 local AssetService = game:GetService("AssetService")
 local ChangeHistoryService = game:GetService("ChangeHistoryService")
+local Undo = require(script.Parent.Undo)
 
 local Refs = require(script.Parent.Refs)
 local Serialize = require(script.Parent.Serialize)
@@ -488,7 +489,7 @@ function MeshTools.build(args)
 		return false, { code = "mesh_part_failed", message = tostring(meshPart) }
 	end
 
-	local recording = ChangeHistoryService:TryBeginRecording("Cubes MCP mesh import")
+	local recording = Undo.begin("Cubes MCP mesh import")
 	if not recording then
 		meshPart:Destroy()
 		return false, {

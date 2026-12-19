@@ -118,6 +118,7 @@ if src.Parent == game then
 end
 local CHS = game:GetService("ChangeHistoryService")
 local rec = CHS:TryBeginRecording("Cubes MCP: instance_duplicate")
+_G.__CUBES_MCP_UNDO = rec
 local out = {}
 local ok, err = pcall(function()
   for i = 1, math.clamp(math.floor(tonumber(a.count) or 1), 1, 250) do
@@ -251,6 +252,7 @@ for _, t in ipairs(a.targets or {}) do
 end
 local CHS = game:GetService("ChangeHistoryService")
 local rec = CHS:TryBeginRecording("Cubes MCP: material_paint")
+_G.__CUBES_MCP_UNDO = rec
 local touched = 0
 for _, inst in ipairs(list) do
   if inst:IsA("BasePart") then

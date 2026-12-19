@@ -6,6 +6,7 @@
 -- if any op throws, created instances are destroyed and the waypoint is cancelled.
 
 local ChangeHistoryService = game:GetService("ChangeHistoryService")
+local Undo = require(script.Parent.Undo)
 local CollectionService = game:GetService("CollectionService")
 local Workspace = game:GetService("Workspace")
 
@@ -387,7 +388,7 @@ function Mutate.mutate(args)
 	end
 
 	local waypointName = "Cubes MCP mutate"
-	local recording = ChangeHistoryService:TryBeginRecording(waypointName)
+	local recording = Undo.begin(waypointName)
 
 	-- Atomicity guard: without a ChangeHistoryService recording, we cannot
 	-- truly roll back `set` (prior prop/attr/tag values are lost) or `delete`

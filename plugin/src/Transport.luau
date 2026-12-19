@@ -21,6 +21,7 @@ local Snapshot = require(script.Parent.Snapshot)
 local HudOverlay = require(script.Parent.HudOverlay)
 local ViewGuard = require(script.Parent.ViewGuard)
 local MeshTools = require(script.Parent.MeshTools)
+local Undo = require(script.Parent.Undo)
 
 local Transport = {}
 
@@ -630,6 +631,10 @@ local function dispatch(cmd)
 		-- Writes may have been turned off while this command waited.
 		if not Transport.status.writeEnabled then
 			return false, { code = "write_mode_disabled", message = "Writes were turned off before this eval ran." }
+		end
+		-- The chunk opens its own recording. Others are left alone: sealing clears Redo.
+		if string.find(src, "TryBeginRecording", 1, true) then
+			Undo.seal()
 		end
 		_G.__CUBES_MCP_UNDO = nil
 		local ok, ret = pcall(fn)

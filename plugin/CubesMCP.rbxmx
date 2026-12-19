@@ -72,6 +72,7 @@ local StatusUi = require(script.StatusUi)
 local EventWatch = require(script.EventWatch)
 local PlaytestBus = require(script.PlaytestBus)
 local HudOverlay = require(script.HudOverlay)
+local Undo = require(script.Undo)
 
 -- Assemble the __MCP helper table exposed to run_code (eval) chunks via _G.
 -- Intentional global: eval'd chunks run in the global env, so the helper must
@@ -92,7 +93,7 @@ _G.__CUBES_MCP = {
 	end,
 	-- Wrap a function in a single ChangeHistoryService undo waypoint.
 	waypoint = function(name, fn)
-		local recording = ChangeHistoryService:TryBeginRecording(tostring(name or "Cubes MCP run_code"))
+		local recording = Undo.begin(tostring(name or "Cubes MCP run_code"))
 		local results = table.pack(pcall(fn))
 		local ok = results[1]
 		if recording then
@@ -1153,6 +1154,7 @@ return HudOverlay
 
 local AssetService = game:GetService("AssetService")
 local ChangeHistoryService = game:GetService("ChangeHistoryService")
+local Undo = require(script.Parent.Undo)
 
 local Refs = require(script.Parent.Refs)
 local Serialize = require(script.Parent.Serialize)
@@ -1627,7 +1629,7 @@ function MeshTools.build(args)
 		return false, { code = "mesh_part_failed", message = tostring(meshPart) }
 	end
 
-	local recording = ChangeHistoryService:TryBeginRecording("Cubes MCP mesh import")
+	local recording = Undo.begin("Cubes MCP mesh import")
 	if not recording then
 		meshPart:Destroy()
 		return false, {
@@ -1681,6 +1683,7 @@ return MeshTools
 -- if any op throws, created instances are destroyed and the waypoint is cancelled.
 
 local ChangeHistoryService = game:GetService("ChangeHistoryService")
+local Undo = require(script.Parent.Undo)
 local CollectionService = game:GetService("CollectionService")
 local Workspace = game:GetService("Workspace")
 
@@ -2062,7 +2065,7 @@ function Mutate.mutate(args)
 	end
 
 	local waypointName = "Cubes MCP mutate"
-	local recording = ChangeHistoryService:TryBeginRecording(waypointName)
+	local recording = Undo.begin(waypointName)
 
 	-- Atomicity guard: without a ChangeHistoryService recording, we cannot
 	-- truly roll back `set` (prior prop/attr/tag values are lost) or `delete`
@@ -6367,6 +6370,7 @@ local Snapshot = require(script.Parent.Snapshot)
 local HudOverlay = require(script.Parent.HudOverlay)
 local ViewGuard = require(script.Parent.ViewGuard)
 local MeshTools = require(script.Parent.MeshTools)
+local Undo = require(script.Parent.Undo)
 
 local Transport = {}
 
@@ -6976,6 +6980,10 @@ local function dispatch(cmd)
 		-- Writes may have been turned off while this command waited.
 		if not Transport.status.writeEnabled then
 			return false, { code = "write_mode_disabled", message = "Writes were turned off before this eval ran." }
+		end
+		-- The chunk opens its own recording. Others are left alone: sealing clears Redo.
+		if string.find(src, "TryBeginRecording", 1, true) then
+			Undo.seal()
 		end
 		_G.__CUBES_MCP_UNDO = nil
 		local ok, ret = pcall(fn)
@@ -7791,6 +7799,40 @@ return Transport
     </Item>
     <Item class="ModuleScript" referent="16">
       <Properties>
+        <string name="Name">Undo</string>
+        <string name="Source"><![CDATA[--!strict
+-- Opens undo recordings that can only take back their own work.
+--
+-- Cancelling a recording rewinds to the last waypoint, and a plain run_code
+-- edit never sets one. So one failed edit used to undo every unrecorded edit
+-- since the last waypoint: 37 scripts in one go on 2026-12-19.
+--
+-- Only call this when a recording is about to open. SetWaypoint clears Redo,
+-- even when nothing changed, and Redo is how such a loss gets recovered.
+
+local ChangeHistoryService = game:GetService("ChangeHistoryService")
+
+local Undo = {}
+
+-- Closes off everything done so far as its own undo step.
+function Undo.seal()
+	if not ChangeHistoryService:IsRecordingInProgress() then
+		ChangeHistoryService:SetWaypoint("Cubes MCP: earlier edits")
+	end
+end
+
+-- Like TryBeginRecording: nil when another recording is already open.
+function Undo.begin(label: string): string?
+	Undo.seal()
+	return ChangeHistoryService:TryBeginRecording(label)
+end
+
+return Undo
+]]></string>
+      </Properties>
+    </Item>
+    <Item class="ModuleScript" referent="17">
+      <Properties>
         <string name="Name">ViewGuard</string>
         <string name="Source"><![CDATA[--!nonstrict
 -- Your view is yours: whatever the MCP does to it is put back when Claude is done.
@@ -8148,7 +8190,7 @@ return ViewGuard
 ]]></string>
       </Properties>
     </Item>
-    <Item class="ModuleScript" referent="17">
+    <Item class="ModuleScript" referent="18">
       <Properties>
         <string name="Name">Viewport</string>
         <string name="Source"><![CDATA[--!nonstrict

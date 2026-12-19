@@ -67,6 +67,7 @@ local StatusUi = require(script.StatusUi)
 local EventWatch = require(script.EventWatch)
 local PlaytestBus = require(script.PlaytestBus)
 local HudOverlay = require(script.HudOverlay)
+local Undo = require(script.Undo)
 
 -- Assemble the __MCP helper table exposed to run_code (eval) chunks via _G.
 -- Intentional global: eval'd chunks run in the global env, so the helper must
@@ -87,7 +88,7 @@ _G.__CUBES_MCP = {
 	end,
 	-- Wrap a function in a single ChangeHistoryService undo waypoint.
 	waypoint = function(name, fn)
-		local recording = ChangeHistoryService:TryBeginRecording(tostring(name or "Cubes MCP run_code"))
+		local recording = Undo.begin(tostring(name or "Cubes MCP run_code"))
 		local results = table.pack(pcall(fn))
 		local ok = results[1]
 		if recording then

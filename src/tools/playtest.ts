@@ -1045,6 +1045,7 @@ if a.color then
 end
 local CHS = game:GetService("ChangeHistoryService")
 local rec = CHS:TryBeginRecording("Cubes MCP: spawn_marker")
+_G.__CUBES_MCP_UNDO = rec
 local part = Instance.new("Part")
 part.Name = name
 part.Size = Vector3.new(1, 1, 1)
