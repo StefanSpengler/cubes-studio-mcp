@@ -1461,7 +1461,8 @@ export class StudioBridge implements StudioTransport {
    */
   pushEndpoint(): { url: string; token: string; owner: boolean } | null {
     return {
-      url: `http://127.0.0.1:${this.boundPort}/mirror`,
+      // By name: Studio refuses requests to a private IP address, 127.0.0.1 included (seen 2026-12-19).
+      url: `http://localhost:${this.boundPort}/mirror`,
       token: this.allowUnauthenticated ? "" : this.token,
       owner: !this.proxying,
     };
