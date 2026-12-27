@@ -574,7 +574,12 @@ local function forwardToBus(tool, args, ctx)
 	if type(res) ~= "table" then
 		return false, { code = "bus_bad_result", tool = tool }
 	end
-	if res.ok then return true, res.value end
+	local value = res.value
+	if type(value) == "table" and value.__evalContext and type(value.value) == "table" then
+		-- The wrapper must not cost the chunk's own value a level of deep()'s limit.
+		value.value = Serialize.jsonSafe(Serialize.deep(value.value))
+	end
+	if res.ok then return true, value end
 	return false, res.error or { code = "bus_unknown_error" }
 end
 
@@ -680,7 +685,7 @@ local function dispatch(cmd)
 			if type(args.luau) ~= "string" or args.luau == "" then
 				return false, { code = "bad_args", message = "client_eval requires a non-empty 'luau' string." }
 			end
-			return forwardToBus("client_eval", { luau = args.luau }, clientCtx)
+			return forwardToBus("client_eval", { luau = args.luau, context = args.context }, clientCtx)
 		end
 		if type(args.setup) ~= "string" or args.setup == "" then
 			return false, {
@@ -712,7 +717,7 @@ local function dispatch(cmd)
 			return false, { code = "bad_args", message = "tune requires a non-empty 'luau' string." }
 		end
 		-- forwardToBus reshapes the bootstrap's {ok,value|error} into (success, ...).
-		return forwardToBus("tune", { luau = args.luau })
+		return forwardToBus("tune", { luau = args.luau, context = args.context })
 	elseif tool == "read" then
 		local ok, ret = pcall(Read.read, args)
 		if not ok then

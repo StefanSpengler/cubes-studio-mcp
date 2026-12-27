@@ -314,6 +314,12 @@ function clientChunk(body: string, args: unknown): string {
   return `${CLIENT_GUI_LUAU}\nlocal a = HttpService:JSONDecode(${luaJson(args)})\n${body}`;
 }
 
+/** Our own chunks need plugin-level APIs (CreateVirtualInput) and the plugin's _G. */
+function clientPayload(luau: string, player: unknown): Record<string, unknown> {
+  const payload = { luau, context: "plugin" };
+  return typeof player === "string" && player !== "" ? { ...payload, player } : payload;
+}
+
 /** Drop the chunk's own bookkeeping; the server's isError comes from `error`. */
 function fromClient(reply: unknown): unknown {
   if (!reply || typeof reply !== "object") return reply;
@@ -321,6 +327,35 @@ function fromClient(reply: unknown): unknown {
   return rest;
 }
 
+
+const CONTEXT_PROP = {
+  type: "string",
+  enum: ["game", "plugin"],
+  description: "Default game: require() gets the running scripts' modules. plugin: plugin-only APIs.",
+};
+
+/** The `context` a caller asked for; the game's own VM unless they said otherwise. */
+function evalContext(args: any): "game" | "plugin" {
+  return args?.context === "plugin" ? "plugin" : "game";
+}
+
+/** Unwrap a tune/client_eval answer, always saying which VM the chunk ran in. */
+function evalResult(reply: any, asked: "game" | "plugin"): Record<string, unknown> {
+  if (asked === "plugin") return { result: reply, context: "plugin" };
+  if (reply && typeof reply === "object" && typeof reply.__evalContext === "string") {
+    const out: Record<string, unknown> = { result: reply.value, context: reply.__evalContext };
+    if (reply.__evalContext !== "game") {
+      out.warning = `Ran in the plugin's VM, not the game's (${reply.fellBack ?? "unknown reason"}): require() returned copies, not the running game's modules.`;
+    }
+    return out;
+  }
+  return {
+    result: reply,
+    context: "plugin",
+    warning:
+      "Ran in the plugin's VM, not the game's: the Studio plugin is too old for game context, so require() returned copies. Run `npm run setup` and restart Studio.",
+  };
+}
 
 /**
  * Walk a character along a computed path.
@@ -711,11 +746,12 @@ return {
       subcategories: ["live", "eval", "tweak"],
       keywords: ["tune", "live", "eval", "playtest", "tweak", "gravity", "walkspeed", "stats", "mid-run", "hotfix"],
       description:
-        "Run Luau in the RUNNING playtest's server DataModel: the live game, not the edit place. `return <v>` comes back as JSON, a nil return as `{__void=true}`. Needs a playtest.",
+        "Run Luau in the RUNNING playtest's server DataModel, not the edit place. `return <v>` comes back as JSON, a nil return as `{__void=true}`. Needs a playtest.",
       inputSchema: {
         type: "object",
         properties: {
-          luau: { type: "string", description: "Luau source to run in the live play-DM server. Use 'return <value>' to return data." },
+          luau: { type: "string" },
+          context: CONTEXT_PROP,
         },
         required: ["luau"],
       },
@@ -726,8 +762,8 @@ return {
       if (typeof luau !== "string" || luau.trim() === "") {
         return { error: "bad_args", hint: "tune requires a non-empty 'luau' string." };
       }
-      const result = await ctx.bridge.send("tune", { luau });
-      return { result };
+      const context = evalContext(args);
+      return evalResult(await ctx.bridge.send("tune", { luau, context }), context);
     },
   ),
   commandTool(
@@ -761,7 +797,7 @@ return {
       if (!to) return { error: "bad_args", hint: "character_goto needs a destination in 'to'." };
       const result = await ctx.bridge.send(
         "tune",
-        { luau: gotoLuau(args ?? {}) },
+        { luau: gotoLuau(args ?? {}), context: "plugin" },
         timeoutFor({ yieldBudgetMs: gotoBudgetMs }, args),
       );
       return { result };
@@ -1197,12 +1233,13 @@ return { ok = true, frames = count, elapsed = os.clock() - startClock }
       subcategories: ["live", "eval", "client"],
       keywords: ["client", "camera", "gui", "localscript", "render", "local"],
       description:
-        "Run Luau in the running playtest's CLIENT DataModel: the only way to reach the camera, PlayerGui or LocalScripts, none of which exist where `tune` runs. `return <v>` comes back as JSON. Needs a playtest.",
+        "Run Luau in the running playtest's CLIENT DataModel: the only way to reach the camera, PlayerGui or LocalScripts, which `tune` can't. `return <v>` comes back as JSON. Needs a playtest.",
       inputSchema: {
         type: "object",
         properties: {
-          luau: { type: "string", description: "Luau to run in the live play-DM client. Use 'return <value>' to get data back." },
-          player: { type: "string", description: "Which client in a multi-player test (e.g. 'Player2'; playtest_result lists them). Default: the first player." },
+          luau: { type: "string" },
+          player: { type: "string", description: "Which client (e.g. 'Player2'; playtest_result lists them). Default: the first." },
+          context: CONTEXT_PROP,
         },
         required: ["luau"],
       },
@@ -1214,13 +1251,13 @@ return { ok = true, frames = count, elapsed = os.clock() - startClock }
         return { error: "bad_args", hint: "client_eval requires a non-empty 'luau' string." };
       }
       const player = (args ?? {}).player;
-      return {
-        result: await ctx.bridge.send(
-          "client_eval",
-          typeof player === "string" && player !== "" ? { luau, player } : { luau },
-          30_000,
-        ),
-      };
+      const context = evalContext(args);
+      const reply = await ctx.bridge.send(
+        "client_eval",
+        typeof player === "string" && player !== "" ? { luau, player, context } : { luau, context },
+        30_000,
+      );
+      return evalResult(reply, context);
     },
   ),
   commandTool(
@@ -1279,7 +1316,7 @@ return { ok = true, frames = count, elapsed = os.clock() - startClock }
       const player = (args ?? {}).player;
       const luau = clientChunk(PLAYER_INPUT_LUAU, { actions });
       return fromClient(
-        await ctx.bridge.send("client_eval", typeof player === "string" && player !== "" ? { luau, player } : { luau }, 30_000),
+        await ctx.bridge.send("client_eval", clientPayload(luau, player), 30_000),
       );
     },
   ),
@@ -1307,7 +1344,7 @@ return { ok = true, frames = count, elapsed = os.clock() - startClock }
       const { player, ...rest } = (args ?? {}) as Record<string, unknown>;
       const luau = clientChunk(UI_INSPECT_LUAU, rest);
       return fromClient(
-        await ctx.bridge.send("client_eval", typeof player === "string" && player !== "" ? { luau, player } : { luau }, 30_000),
+        await ctx.bridge.send("client_eval", clientPayload(luau, player), 30_000),
       );
     },
   ),
@@ -1329,7 +1366,7 @@ return { ok = true, frames = count, elapsed = os.clock() - startClock }
           duration: { type: "number", description: "Seconds to record (default 3, max 20)." },
           hz: { type: "number", description: "Samples per second (default 60, max 240)." },
           raw: { type: "boolean", description: "Also return the per-sample series (large; off by default)." },
-          player: { type: "string", description: "Which client in a multi-player test (e.g. 'Player2'). Default: the first player." },
+          player: { type: "string", description: "Which client. Default: the first." },
         },
         required: ["setup"],
       },
