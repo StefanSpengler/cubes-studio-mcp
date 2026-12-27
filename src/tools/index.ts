@@ -18,6 +18,8 @@ import { PROFILER_TOOLS } from "./profilers.js";
 import { CLOUD_TOOLS } from "./cloud.js";
 import { STUDIO_TOOLS } from "./studio.js";
 import { SIMULATE_TOOLS } from "./simulate.js";
+import { MONETIZATION_TOOLS } from "./monetization.js";
+import { VIDEO_TOOLS } from "./video.js";
 
 /**
  * Every specialist tool, assembled from the per-category files.
@@ -48,4 +50,6 @@ export const ALL_TOOLS: ToolEntry[] = [
   ...CLOUD_TOOLS,
   ...STUDIO_TOOLS,
   ...SIMULATE_TOOLS,
+  ...MONETIZATION_TOOLS,
+  ...VIDEO_TOOLS,
 ];

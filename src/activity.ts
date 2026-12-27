@@ -135,6 +135,11 @@ export const TOOL_ACTIVITY: Record<string, string> = {
   // cloud
   analytics_query: "Querying",
   list_player_saves: "Listing",
+  monetization_list: "Listing",
+  monetization_save: "Pricing",
+
+  // video
+  video_record: "Recording",
 };
 
 const SCRIPT_CLASSES = new Set(["Script", "LocalScript", "ModuleScript"]);

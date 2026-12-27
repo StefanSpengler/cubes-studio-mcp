@@ -20,7 +20,8 @@ second place to look is a second place to be wrong.
 | `CUBES_MCP_GIT` | first absolute `PATH` entry | Absolute path to git, for the code mirror's commits. |
 | `CUBES_MCP_LUAU_LSP` | rokit, aftman, VS Code extension, then `PATH` | Absolute path to luau-lsp, for the code mirror's type-check. |
 | `CUBES_MCP_LUAU_DEFS` | the VS Code extension's copy | Absolute path to Roblox's `globalTypes.d.luau`. |
-| `CUBES_MCP_OPEN_CLOUD_KEY` | unset | Open Cloud API key. `asset_upload`, `analytics_query` and `list_player_saves` need it. |
+| `CUBES_MCP_FFMPEG` | first absolute `PATH` entry | Absolute path to ffmpeg, for `video_record`. |
+| `CUBES_MCP_OPEN_CLOUD_KEY` | unset | Open Cloud API key. `asset_upload`, `analytics_query`, `list_player_saves`, `monetization_list` and `monetization_save` need it. |
 | `CUBES_MCP_UPLOAD_ROOT` | working directory | The only directory `asset_upload` reads from and `mesh_export` / `mesh_import` use. |
 | `CUBES_MCP_STUDIO_EXE` | the installed Studio | Absolute path of the Studio executable `studio_open` starts. |
 | `CUBES_MCP_ALLOW_UNAUTHENTICATED` | unset | `1` disables the bridge token. Unsafe. |
@@ -143,6 +144,23 @@ Absolute path to the selene binary. Unset, the server takes the first absolute
 `PATH` entry that has it; it never spawns the bare name, so a `selene.exe` in the
 lint directory cannot run instead. A relative or missing path turns linting off.
 
+## `CUBES_MCP_FFMPEG`
+
+`video_record` records the Studio window with FFmpeg and works on Windows only.
+Install it with `winget install Gyan.FFmpeg` and restart the MCP client. Unset,
+the server takes the first absolute `PATH` entry that has ffmpeg, then winget's
+own link folder; a relative or missing path is refused.
+
+FFmpeg 8 or newer records through Windows Graphics Capture, which leaves out any
+window covering Studio. Older builds fall back to GDI, where the 3D view can come
+out black. The desktop is never recorded, Studio must not be minimized, and with
+several Studio windows open the title has to match the connected place, or the
+call is refused.
+
+Recordings are at most 30 seconds, 1280 pixels on the longest edge and 200 MB.
+They go to `$CUBES_MCP_HOME/videos`, which keeps the newest 20: copy one
+elsewhere to keep it for good.
+
 ## `CUBES_MCP_OPEN_CLOUD_KEY`
 
 Of the asset tools, only `asset_upload` reads it. Searching the Creator Store, reading asset details
@@ -152,6 +170,20 @@ is deliberate: the part people actually want works the moment they install.
 `analytics_query` (needs `universe.analytics:read`) and `list_player_saves`
 (DataStore list access) read it too. On Windows, when the server started before
 the variable was set, they fall back to the value in `HKCU\Environment`.
+
+`monetization_list` and `monetization_save` work on one experience, which must be
+added to the key. The scopes they need:
+
+| | Game passes | Developer products |
+|---|---|---|
+| `monetization_list` | `game-pass:read` | `developer-product:read` |
+| `monetization_save` | `game-pass:read` and `game-pass:write` | `developer-product:read` and `developer-product:write` |
+
+Roblox cannot delete either kind, so a new item stays off sale unless asked
+otherwise, a name already in use is refused, and every create, rename, price or
+on-sale change asks you first with the name and the Robux price. The model cannot
+answer for you: a client that cannot show a prompt cannot make these changes at
+all.
 
 Create a key at https://create.roblox.com/dashboard/credentials with the asset
 write scope.

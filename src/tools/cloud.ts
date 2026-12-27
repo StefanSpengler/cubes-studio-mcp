@@ -37,7 +37,7 @@ const COMMON_METRICS = [
 const GRANULARITIES = ["OneMinute", "HalfHour", "OneHour", "OneDay", "OneWeek", "OneMonth", "None"];
 
 /** The env var first; on Windows, the user's registry value when the env predates it. */
-async function cloudKey(): Promise<string | undefined> {
+export async function cloudKey(): Promise<string | undefined> {
   const env = openCloudKey();
   if (env || process.platform !== "win32") return env;
   return new Promise((resolve) => {
@@ -54,7 +54,7 @@ async function cloudKey(): Promise<string | undefined> {
 }
 
 /** fetch with a timeout and the repo's offline guard. Returns the status and parsed body. */
-async function request(url: string, init: RequestInit = {}): Promise<{ status: number; body: any }> {
+export async function request(url: string, init: RequestInit = {}): Promise<{ status: number; body: any }> {
   if (process.env.CUBES_MCP_OFFLINE === "1") {
     throw new Error("CUBES_MCP_OFFLINE=1: refusing to reach Roblox.");
   }
@@ -75,8 +75,8 @@ async function request(url: string, init: RequestInit = {}): Promise<{ status: n
   }
 }
 
-function failure(status: number, body: any): string {
-  const msg = body?.error?.message ?? body?.message ?? body?.errors?.[0]?.message;
+export function failure(status: number, body: any): string {
+  const msg = body?.error?.message ?? body?.message ?? body?.errorMessage ?? body?.errors?.[0]?.message;
   return `HTTP ${status}${msg ? `: ${msg}` : typeof body === "string" && body ? `: ${body.slice(0, 200)}` : ""}`;
 }
 
