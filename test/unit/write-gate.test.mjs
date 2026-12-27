@@ -243,6 +243,7 @@ describe("write gate: behaviour, not labels", () => {
       "profile.ts", // per-place profiles
       "script-history.ts", // saved script versions under CUBES_MCP_HOME/history
       "sourcemap.ts", // reads sourcemap.json
+      "studio-process.ts", // starts Studio, asks it to close, writes new places under CUBES_MCP_HOME/places
       "vision.ts", // spawns the capture tool, writes a temp PNG
     ]);
 
@@ -290,6 +291,7 @@ describe("write gate: behaviour, not labels", () => {
       "../profile.js": "state",
       "../vision.js": "process",
       "../lint.js": "process",
+      "../studio-process.js": "process",
       "../install-plugin.js": "state",
     };
     const dir = join(SRC, "tools");

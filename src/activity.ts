@@ -48,6 +48,8 @@ export const TOOL_ACTIVITY: Record<string, string> = {
 
   // session
   studio_instances: "Connecting",
+  studio_open: "Opening",
+  studio_close: "Closing",
   profile_update: "Noting",
   macro_save: "Recording",
   macro_run: "Replaying",
@@ -85,6 +87,9 @@ export const TOOL_ACTIVITY: Record<string, string> = {
   event_unwatch: "Unwatching",
   wait_until: "Waiting",
   step_frames: "Stepping",
+  network_simulate: "Simulating",
+  device_simulate: "Simulating",
+  device_screenshots: "Looking",
 
   // viewport + camera
   viewport_capture: "Looking",

@@ -22,6 +22,7 @@ second place to look is a second place to be wrong.
 | `CUBES_MCP_LUAU_DEFS` | the VS Code extension's copy | Absolute path to Roblox's `globalTypes.d.luau`. |
 | `CUBES_MCP_OPEN_CLOUD_KEY` | unset | Open Cloud API key. `asset_upload`, `analytics_query` and `list_player_saves` need it. |
 | `CUBES_MCP_UPLOAD_ROOT` | working directory | The only directory `asset_upload` reads from and `mesh_export` / `mesh_import` use. |
+| `CUBES_MCP_STUDIO_EXE` | the installed Studio | Absolute path of the Studio executable `studio_open` starts. |
 | `CUBES_MCP_ALLOW_UNAUTHENTICATED` | unset | `1` disables the bridge token. Unsafe. |
 
 Plus `--read-only` on the command line, equivalent to `CUBES_MCP_READ_ONLY=1`.
@@ -95,7 +96,8 @@ Use it when you want a model looking at a place it must not touch.
 ## `CUBES_MCP_HOME`
 
 Everything this server persists lives here: per-place profiles under
-`profiles/`, and the cached Roblox API dump as `api-dump.json` (about 4 MB).
+`profiles/`, new places made by `studio_open` under `places/`, and the cached
+Roblox API dump as `api-dump.json` (about 4 MB).
 
 Point it somewhere local if your home directory roams or syncs — you do not want
 a 4 MB cache file replicating to three machines.

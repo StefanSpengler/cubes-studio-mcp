@@ -15,6 +15,8 @@ import { DOCS_TOOLS } from "./docs.js";
 import { ASSETS_TOOLS } from "./assets.js";
 import { PERF_TOOLS } from "./perf.js";
 import { CLOUD_TOOLS } from "./cloud.js";
+import { STUDIO_TOOLS } from "./studio.js";
+import { SIMULATE_TOOLS } from "./simulate.js";
 
 /**
  * Every specialist tool, assembled from the per-category files.
@@ -42,4 +44,6 @@ export const ALL_TOOLS: ToolEntry[] = [
   ...ASSETS_TOOLS,
   ...PERF_TOOLS,
   ...CLOUD_TOOLS,
+  ...STUDIO_TOOLS,
+  ...SIMULATE_TOOLS,
 ];
