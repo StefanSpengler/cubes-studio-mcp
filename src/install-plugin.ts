@@ -68,6 +68,8 @@ export interface InstallResult {
   installedTo?: string;
   /** Older plugin files that were deleted to make room. */
   removed?: string[];
+  /** True when `onlyIfChanged` found this exact plugin already there and left it alone. */
+  unchanged?: boolean;
   /** Whether the bridge token was written into the installed plugin. */
   tokenBaked?: boolean;
   /** Machine-readable reason, when not ok. */
@@ -121,9 +123,10 @@ export async function installedPluginFiles(dir: string): Promise<string[]> {
  *
  * `source` is overridable so a contributor can install a model they built
  * themselves. `token`, when given and safe, is baked into the installed copy.
+ * `onlyIfChanged` writes nothing when the one installed copy already has these contents.
  */
 export async function installPlugin(
-  opts: { source?: string; platform?: NodeJS.Platform; targetDir?: string; token?: string } = {},
+  opts: { source?: string; platform?: NodeJS.Platform; targetDir?: string; token?: string; onlyIfChanged?: boolean } = {},
 ): Promise<InstallResult> {
   const source = opts.source ?? BUNDLED_PLUGIN_PATH;
   const dir = opts.targetDir ?? pluginsDir(opts.platform);
@@ -158,9 +161,12 @@ export async function installPlugin(
 
     await mkdir(dir, { recursive: true });
     const removed = await installedPluginFiles(dir);
+    const target = join(dir, PLUGIN_FILENAME);
+    if (opts.onlyIfChanged && removed.length === 1 && removed[0] === PLUGIN_FILENAME && (await readFile(target, "utf8")) === model) {
+      return { ok: true, unchanged: true, installedTo: target, removed: [], tokenBaked, message: `${PLUGIN_FILENAME} is already up to date.` };
+    }
     for (const name of removed) await rm(join(dir, name), { force: true });
 
-    const target = join(dir, PLUGIN_FILENAME);
     // Owner-only: with the token baked in this file is as secret as the token file.
     await writeFile(target, model, { encoding: "utf8", mode: 0o600 });
     if ((opts.platform ?? process.platform) !== "win32") await chmod(target, 0o600);

@@ -180,6 +180,19 @@ describe("plugin installer", () => {
     assert.deepEqual((await readdir(dest)).sort(), ["CubesMCP.rbxmx", "SomethingElse.rbxmx"]);
   });
 
+  test("onlyIfChanged leaves an up-to-date copy alone and replaces an old one", async () => {
+    const src = await mkdtemp(join(tmpdir(), "cubes-src-"));
+    const dest = await mkdtemp(join(tmpdir(), "cubes-dest-"));
+    const model = join(src, "built.rbxmx");
+    await writeFile(model, "<roblox>v1</roblox>");
+    const opts = { source: model, targetDir: dest, onlyIfChanged: true };
+    assert.equal((await installPlugin(opts)).unchanged, undefined);
+    assert.equal((await installPlugin(opts)).unchanged, true);
+    await writeFile(model, "<roblox>v2</roblox>");
+    assert.equal((await installPlugin(opts)).unchanged, undefined);
+    assert.equal(await readFile(join(dest, "CubesMCP.rbxmx"), "utf8"), "<roblox>v2</roblox>");
+  });
+
   test("the shipped model carries the signature a renamed copy is found by", async () => {
     assert.ok((await readFile(BUNDLED_PLUGIN_PATH, "utf8")).includes(PLUGIN_SIGNATURE));
   });

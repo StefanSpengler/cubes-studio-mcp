@@ -31,6 +31,8 @@ rather than by hand. stdout is reserved for the protocol; logs go to stderr.
   --install-plugin       Install the Studio plugin (removing any older copy, with
                          the bridge token baked in), print how to register this
                          server with an MCP client, and exit. (npm run setup)
+  --auto-install-plugin  Install or update the Studio plugin if needed, then run the
+                         server as usual. For the one-command npx setup.
   --doctor               Check the whole chain (plugin installed, server running,
                          Studio connected, writes) and exit. (npm run doctor)
   --plugin <path>        Install from this .rbxmx instead of the bundled one.
@@ -72,7 +74,7 @@ async function runSubcommand(): Promise<boolean> {
     process.stdout.write(`${VERSION}\n`);
     return true;
   }
-  if (process.argv.includes("--install-plugin") || process.argv.includes("--auto-install-plugin")) {
+  if (process.argv.includes("--install-plugin")) {
     // The token this server will use from now on. Only a token that will still be
     // the server's on the next run is baked in; a one-run fallback would not be.
     const tok = resolveToken();
@@ -173,8 +175,25 @@ async function doctor(): Promise<number> {
   return 0;
 }
 
+/**
+ * `--auto-install-plugin`: put the matching plugin into Studio, then carry on as
+ * a server. stdout belongs to MCP here, so everything goes to stderr, and a
+ * failed install never stops the server.
+ */
+async function autoInstallPlugin(): Promise<void> {
+  const tok = resolveToken();
+  const result = await installPlugin({
+    source: flagValue("--plugin"),
+    targetDir: flagValue("--plugins-dir"),
+    token: !tok.generated || tok.persisted ? tok.token : undefined,
+    onlyIfChanged: true,
+  });
+  if (!result.unchanged) console.error(`[cubes-mcp] ${result.message}`);
+}
+
 async function main(): Promise<void> {
   if (await runSubcommand()) return;
+  if (process.argv.includes("--auto-install-plugin")) await autoInstallPlugin();
 
   const bridge = new StudioBridge(PORT, {
     readOnly: READ_ONLY,
@@ -214,6 +233,18 @@ async function main(): Promise<void> {
 
   const server = createMcpServer(bridge, { readOnly: READ_ONLY });
   const transport = new StdioServerTransport();
+  // The HTTP bridge keeps the event loop alive, so we must exit explicitly when
+  // the MCP client disconnects (stdin EOF) or the process is asked to stop.
+  // Set up before the handshake: a client that gave up during a slow first start
+  // has already closed stdin, and an "end" nobody heard leaves a server that holds
+  // the port for good.
+  const shutdown = () => {
+    void bridge.stop().finally(() => process.exit(0));
+  };
+  transport.onclose = shutdown;
+  process.stdin.on("end", shutdown);
+  process.on("SIGINT", shutdown);
+  process.on("SIGTERM", shutdown);
   await server.connect(transport);
   const bridgeStarted = await bridgeStart;
 
@@ -259,16 +290,6 @@ async function main(): Promise<void> {
   if (!lint.ok) {
     console.error(`[cubes-mcp] inline Luau lint is OFF (${lint.reason}). Set CUBES_MCP_LINT_CWD if your selene.toml lives elsewhere.`);
   }
-
-  // The HTTP bridge keeps the event loop alive, so we must exit explicitly when
-  // the MCP client disconnects (stdin EOF) or the process is asked to stop.
-  const shutdown = () => {
-    void bridge.stop().finally(() => process.exit(0));
-  };
-  transport.onclose = shutdown;
-  process.stdin.on("end", shutdown);
-  process.on("SIGINT", shutdown);
-  process.on("SIGTERM", shutdown);
 }
 
 main().catch((err) => {

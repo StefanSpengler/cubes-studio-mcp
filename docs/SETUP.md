@@ -4,6 +4,20 @@ You need Node.js 20 or newer, git and Roblox Studio, on Windows or macOS.
 
 If you're an AI agent, do the steps in order. When a command prints `FAIL` or `!!`, fix that line before you go on. The fixes are under [Errors](#errors).
 
+## The short way
+
+For Claude Code, this one command does steps 1 and 2:
+
+```bash
+claude mcp add cubes-studio-mcp -s user -- npx -y github:StefanSpengler/cubes-studio-mcp --auto-install-plugin
+```
+
+Then start a new session in your client, wait until the server shows as connected, and restart Studio. The first start downloads and builds the server, so it can take a minute or two. If your client gives up waiting, start one more session.
+
+For other clients, use `"command": "npx"` and `"args": ["-y", "github:StefanSpengler/cubes-studio-mcp", "--auto-install-plugin"]` in the config file from step 2.
+
+Remove an older `cubes-studio-mcp` or `cubes-roblox` entry first, or your client gets every tool twice. If you want to change the code or use `npm run doctor`, do the steps below instead.
+
 ## 1. Download and install
 
 ```bash
