@@ -8,7 +8,7 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { randomUUID } from "node:crypto";
 
-import { BridgeError, type StudioTransport } from "./transport.js";
+import { BridgeError, currentWindow, samePlaceWindows, type StudioTransport } from "./transport.js";
 import { currentCall, withCall } from "./call-context.js";
 import { placeKeyOf, recordVersions, writtenByAnother, type NewVersion } from "./script-history.js";
 import { AGENT_ID, markScriptRead, otherActiveAgents, scriptReadAt, touch } from "./agents.js";
@@ -565,7 +565,8 @@ export function createMcpServer(bridge: StudioTransport, opts: ServerOptions = {
     const startedAt = Date.now();
     // So other agents on this Studio can tell this one is still around (agents.ts).
     // Not in a read-only build: that one promises to write nothing to disk.
-    if (!readOnly) await touch(startedAt);
+    const window = currentWindow(bridge);
+    if (!readOnly) await touch(startedAt, false, window);
 
     const toolCtx = { bridge, memory, handleMutate, getPlaceContext, confirmWithUser };
 
@@ -650,7 +651,7 @@ export function createMcpServer(bridge: StudioTransport, opts: ServerOptions = {
       const whole = read.startLine === 1 && typeof read.endLine === "number" && read.endLine === read.totalLines;
       // Stamped with when the read was asked for: a write that landed while the
       // reply was on its way back has not been seen.
-      if (typeof read.path === "string" && !read.error && whole) markScriptRead(read.path, startedAt);
+      if (typeof read.path === "string" && !read.error && whole) markScriptRead(read.path, startedAt, window);
     }
 
     // Every tool declares an object outputSchema, and MCP requires a result with
@@ -902,6 +903,7 @@ export function createMcpServer(bridge: StudioTransport, opts: ServerOptions = {
     }
     // Save every script this batch overwrites or deletes BEFORE it runs, so the
     // old source survives even when Studio closes (script-history.ts).
+    const window = currentWindow(bridge);
     const history = await captureScriptHistory(args.ops as unknown[]);
     // Two agents, one script: a whole-source write made from a read that is
     // older than another agent's change would wipe that change without a trace.
@@ -911,8 +913,8 @@ export function createMcpServer(bridge: StudioTransport, opts: ServerOptions = {
           history.placeKey,
           history.overwrites,
           AGENT_ID,
-          scriptReadAt,
-          await otherActiveAgents(),
+          (path) => scriptReadAt(path, window),
+          await otherActiveAgents(samePlaceWindows(bridge, window)),
         );
         if (clash) {
           return {

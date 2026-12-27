@@ -17,6 +17,7 @@ local Diagnostics = require(script.Parent.Diagnostics)
 local Refs = require(script.Parent.Refs)
 local EventWatch = require(script.Parent.EventWatch)
 local PlaytestBus = require(script.Parent.PlaytestBus)
+local PlaytestWindow = require(script.Parent.PlaytestWindow)
 local Snapshot = require(script.Parent.Snapshot)
 local HudOverlay = require(script.Parent.HudOverlay)
 local ViewGuard = require(script.Parent.ViewGuard)
@@ -135,7 +136,8 @@ end
 -- Shared start path for playtest_play / playtest_run_mode. `execute` is the
 -- yielding StudioTestService call; `firstDeadline` is how long the bus gets to
 -- come up. Returns an error table, or nil once the session is spawning.
-local function startSession(mode, firstDeadline, execute)
+-- The test args handed to `execute` are the caller's plus this window's id.
+local function startSession(mode, firstDeadline, testArgs, execute)
 	clearStaleRun()
 	if _STS_running then
 		return { code = "already_running", mode = _STS_mode }
@@ -152,10 +154,11 @@ local function startSession(mode, firstDeadline, execute)
 	_STS_lastResult = nil
 	_STS_gen += 1
 	local myGen = _STS_gen
+	local windowArgs = PlaytestWindow.beginTest(testArgs)
 	-- ExecutePlay/RunModeAsync yields. Spawn it so we return immediately.
 	-- Result (when EndTest fires) is captured into a module-level slot.
 	task.spawn(function()
-		local ok, result = pcall(execute)
+		local ok, result = pcall(execute, windowArgs)
 		-- A newer play has superseded us (play → stop → play race). Don't
 		-- clobber state belonging to the new run.
 		if myGen ~= _STS_gen then return end
@@ -192,7 +195,11 @@ local function startSession(mode, firstDeadline, execute)
 			end
 		end
 	end)
-	return startRefusal()
+	local refusal = startRefusal()
+	if refusal then
+		PlaytestWindow.endTest()
+	end
+	return refusal
 end
 
 -- Live status, observed by the UI. `mode` is one of:
@@ -770,11 +777,12 @@ local function dispatch(cmd)
 		local refusal = startSession(
 			if players > 1 then "multiplayer" else "play",
 			if players > 1 then 40 else 10,
-			function()
+			args.testArgs,
+			function(testArgs)
 				if players > 1 then
-					return StudioTestService:ExecuteMultiplayerTestAsync(players, args.testArgs or {})
+					return StudioTestService:ExecuteMultiplayerTestAsync(players, testArgs)
 				end
-				return StudioTestService:ExecutePlayModeAsync(args.testArgs or {})
+				return StudioTestService:ExecutePlayModeAsync(testArgs)
 			end
 		)
 		if refusal then
@@ -782,8 +790,8 @@ local function dispatch(cmd)
 		end
 		return true, { ok = true, started = _STS_mode, players = players, spawning = true }
 	elseif tool == "playtest_run_mode" then
-		local refusal = startSession("run", 10, function()
-			return StudioTestService:ExecuteRunModeAsync(args.testArgs or {})
+		local refusal = startSession("run", 10, args.testArgs, function(testArgs)
+			return StudioTestService:ExecuteRunModeAsync(testArgs)
 		end)
 		if refusal then
 			return false, refusal
@@ -817,6 +825,7 @@ local function dispatch(cmd)
 		-- leaving the plugin permanently stuck at _STS_running=true. Clear up front.
 		_STS_running = false
 		_STS_mode = "edit"
+		PlaytestWindow.endTest()
 		-- Bump generation so a late-resuming spawned coroutine from the stopped
 		-- play won't clobber state for any subsequent play.
 		_STS_gen += 1
@@ -1227,6 +1236,27 @@ end
 -- call can't land in the wrong place. New each plugin load.
 local INSTANCE_ID = HttpService:GenerateGUID(false)
 
+-- The published place's name, which is what Studio's title bar shows; game.Name
+-- can differ from it. The server finds this window by it for a screenshot.
+local titleFor, placeTitle = nil, nil
+local function currentPlaceTitle()
+	local placeId = game.PlaceId
+	if placeId ~= titleFor then
+		titleFor, placeTitle = placeId, nil
+		if placeId ~= 0 then
+			task.spawn(function()
+				local ok, info = pcall(function()
+					return game:GetService("MarketplaceService"):GetProductInfo(placeId)
+				end)
+				if ok and type(info) == "table" and type(info.Name) == "string" and titleFor == placeId then
+					placeTitle = info.Name
+				end
+			end)
+		end
+	end
+	return placeTitle
+end
+
 -- Returns (command|nil, errorTag|nil, errorMessage|nil). A nil command with nil
 -- error means the long-poll timed out cleanly (server alive, just idle) —
 -- re-poll immediately.
@@ -1245,6 +1275,7 @@ local function pollOnce()
 				instanceId = INSTANCE_ID,
 				placeId = game.PlaceId,
 				placeName = game.Name,
+				placeTitle = currentPlaceTitle(),
 			}),
 		})
 	end)

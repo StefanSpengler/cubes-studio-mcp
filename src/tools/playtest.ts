@@ -2,6 +2,7 @@ import { type ToolContext, type ToolEntry, commandTool, evalTool, dispatchTool, 
 import { analyzeSignals } from "../signal.js";
 import { activeAgents, claimPlaytest, otherPlaytestOwner, releasePlaytest } from "../agents.js";
 import { objectResult } from "../output-schema.js";
+import { samePlaceWindows } from "../transport.js";
 
 /**
  * Driving and observing a running playtest.
@@ -449,23 +450,37 @@ return {
 const PLAY_META = {};
 
 /**
- * One playtest, several agents (agents.ts). Starting or stopping a playtest
+ * The window a lifecycle call acts on, resolved once: the owner check, the
+ * command and the claim must all be about the same one. `only` says no other
+ * window is open.
+ */
+interface Here {
+  id: string | undefined;
+  only: boolean;
+}
+
+function windowHere(ctx: ToolContext): Here {
+  return { id: ctx.bridge.resolveWindow?.(), only: (ctx.bridge.listInstances?.() ?? []).length <= 1 };
+}
+
+/**
+ * One playtest per window, several agents (agents.ts). Starting or stopping a playtest
  * another agent started would end its test half way, so both are refused while
  * that agent is still around. Checked against Studio first: a playtest the user
  * stopped by hand, or one that crashed, belongs to nobody.
  */
-async function ownedByAnother(ctx: ToolContext, doing: "start" | "stop"): Promise<Record<string, unknown> | null> {
-  const owner = await otherPlaytestOwner();
+async function ownedByAnother(ctx: ToolContext, here: Here, doing: "start" | "stop"): Promise<Record<string, unknown> | null> {
+  const owner = await otherPlaytestOwner(here.id, here.only);
   if (!owner) return null;
   let live = true;
   try {
-    const state = (await ctx.bridge.send("playtest_result", {})) as { running?: boolean; busLive?: boolean } | undefined;
+    const state = (await ctx.bridge.send("playtest_result", {}, undefined, here.id)) as { running?: boolean; busLive?: boolean } | undefined;
     live = !!(state?.running || state?.busLive);
   } catch {
     // Studio did not answer. Keep the claim: refusing is the safe side.
   }
   if (!live) {
-    await releasePlaytest();
+    await releasePlaytest(here.id, here.only);
     return null;
   }
   return {
@@ -474,7 +489,7 @@ async function ownedByAnother(ctx: ToolContext, doing: "start" | "stop"): Promis
     startedSecondsAgo: owner.startedSecondsAgo,
     ownerQuietSeconds: owner.quietSeconds,
     hint:
-      `Another agent started this playtest and is still using it, so you cannot ${doing} one. ` +
+      `Another agent started the playtest in this Studio window and is still using it, so you cannot ${doing} one. ` +
       "Test inside it (client_eval, player_input, tune) or wait: it frees when that agent stops it " +
       "or makes no call for 5 minutes.",
   };
@@ -485,18 +500,18 @@ function failed(result: unknown): boolean {
 }
 
 /** Start a session unless another agent holds the playtest, and claim it once it is spawning. */
-async function startOwned(ctx: ToolContext, command: string, args: Record<string, unknown>, timeoutMs: number): Promise<unknown> {
-  const refusal = await ownedByAnother(ctx, "start");
+async function startOwned(ctx: ToolContext, here: Here, command: string, args: Record<string, unknown>, timeoutMs: number): Promise<unknown> {
+  const refusal = await ownedByAnother(ctx, here, "start");
   if (refusal) return refusal;
   // Claimed before the start is sent: a playtest that is still coming up must
   // not look ownerless to an agent that asks to stop it.
-  const heldBefore = await claimPlaytest();
+  const heldBefore = await claimPlaytest(here.id, here.only);
   try {
-    const result = await ctx.bridge.send(command, args, timeoutMs);
-    if (failed(result) && !heldBefore) await releasePlaytest();
+    const result = await ctx.bridge.send(command, args, timeoutMs, here.id);
+    if (failed(result) && !heldBefore) await releasePlaytest(here.id, here.only);
     return result;
   } catch (err) {
-    if (!heldBefore) await releasePlaytest();
+    if (!heldBefore) await releasePlaytest(here.id, here.only);
     throw err;
   }
 }
@@ -574,21 +589,22 @@ return {
         properties: {
           testArgs: { description: "Optional value passed to StudioTestService:GetTestArgs() inside the session." },
           players: { type: "number", description: "Clients to start (1-8, default 1). 2 or more runs a local server with that many test players." },
-          fresh: { type: "boolean", description: "Throwaway save (testArgs.freshSave). Default when other agents are active." },
+          fresh: { type: "boolean", description: "Throwaway save (testArgs.freshSave). Default when other agents work in this place." },
         },
       },
     },
     "playtest_play",
     async (args, ctx) => {
+      const here = windowHere(ctx);
       const { fresh, ...rest } = (args ?? {}) as Record<string, unknown>;
-      // The user's own save is one more thing two agents would share: one resets
+      // The user's own save is one more thing two agents in one place would share: one resets
       // it or gives itself money while the other is measuring. The game decides
       // what a fresh save is; this only asks for one, and says whether it did.
       const given = rest.testArgs;
       const mergeable = given === undefined || (typeof given === "object" && given !== null && !Array.isArray(given));
-      const wantFresh = mergeable && (fresh === true || (fresh !== false && (await activeAgents()) > 1));
+      const wantFresh = mergeable && (fresh === true || (fresh !== false && (await activeAgents(samePlaceWindows(ctx.bridge, here.id))) > 1));
       if (wantFresh) rest.testArgs = { ...(given as Record<string, unknown> | undefined), freshSave: true };
-      const result = await startOwned(ctx, "playtest_play", rest, timeoutFor(PLAY_META, rest));
+      const result = await startOwned(ctx, here, "playtest_play", rest, timeoutFor(PLAY_META, rest));
       if (result && typeof result === "object" && !failed(result)) (result as Record<string, unknown>).freshSave = wantFresh;
       return result;
     },
@@ -609,7 +625,7 @@ return {
       },
     },
     "playtest_run_mode",
-    (args, ctx) => startOwned(ctx, "playtest_run_mode", (args ?? {}) as Record<string, unknown>, timeoutFor(PLAY_META, args)),
+    async (args, ctx) => startOwned(ctx, windowHere(ctx), "playtest_run_mode", (args ?? {}) as Record<string, unknown>, timeoutFor(PLAY_META, args)),
   ),
   commandTool(
     {
@@ -628,10 +644,11 @@ return {
     },
     "playtest_stop",
     async (args, ctx) => {
-      const refusal = await ownedByAnother(ctx, "stop");
+      const here = windowHere(ctx);
+      const refusal = await ownedByAnother(ctx, here, "stop");
       if (refusal) return refusal;
-      const result = await ctx.bridge.send("playtest_stop", (args ?? {}) as Record<string, unknown>, timeoutFor(PLAY_META, args));
-      if (!failed(result)) await releasePlaytest();
+      const result = await ctx.bridge.send("playtest_stop", (args ?? {}) as Record<string, unknown>, timeoutFor(PLAY_META, args), here.id);
+      if (!failed(result)) await releasePlaytest(here.id, here.only);
       return result;
     },
   ),

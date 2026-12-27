@@ -21,7 +21,10 @@
 -- which is shared across DM clones — so a write from the edit DM is visible
 -- from the play DM and vice versa.
 --
--- PROTOCOL (settings keys are all under the "__cubesMCP_*" namespace)
+-- That store is also shared by every other Studio window, so each key carries the
+-- id of the window it belongs to (setWindow; PlaytestWindow finds the id).
+--
+-- PROTOCOL (every key below really starts "__cubesMCP_<window id>_")
 -- ==================================================================
 --   __cubesMCP_cmd_<id>     (string|nil) JSON {tool=string, args=table}
 --                           Written by plugin (edit DM), consumed by bootstrap.
@@ -38,6 +41,7 @@
 
 local HttpService = game:GetService("HttpService")
 local RunService = game:GetService("RunService")
+local PlaytestWindow = require(script.Parent.PlaytestWindow)
 local ViewGuard = require(script.Parent.ViewGuard)
 
 local PlaytestBus = {}
@@ -45,24 +49,48 @@ local PlaytestBus = {}
 local _plugin = nil
 local _cmdCounter = 0
 
-local KEY_CMD = "__cubesMCP_cmd_"
-local KEY_RESULT = "__cubesMCP_result_"
-local KEY_STOP = "__cubesMCP_stop"
-local KEY_INBOX = "__cubesMCP_inbox"
+-- All set by setWindow, before anything reads them.
+local KEY_CMD, KEY_RESULT, KEY_STOP, KEY_INBOX
 -- Written by whichever play-DM context is running the bus, every loop tick.
 -- The edit DM uses its freshness as the ONLY authority on "is a playtest live".
-local KEY_ALIVE = "__cubesMCP_alive"
+local KEY_ALIVE
 -- Seconds of silence before the edit DM calls the play DM gone.
 local ALIVE_WINDOW = 5
 -- The test's player names (JSON list, sorted), written by the server bus. Each
 -- client also serves its own inbox, KEY_INBOX .. "client:" .. its name, so a
 -- multi-player test can reach any one of them.
-local KEY_PLAYERS = "__cubesMCP_players"
+local KEY_PLAYERS
 -- Which client serves the plain "client" inbox.
-local KEY_OWNER = "__cubesMCP_owner_client"
+local KEY_OWNER
 -- JSON list of every "client:<name>" ctx sent to, so cleanup() can wipe them.
-local KEY_CTXS = "__cubesMCP_ctxs"
+local KEY_CTXS
 local PLAYERS_EVERY = 1
+
+-- Every window id that has used the store -> os.time() of its last test start.
+-- Settings can't be listed, so this is how a closed window's keys are found.
+local KEY_WINDOWS = "__cubesMCP_windows"
+local WINDOW_KEEP_SECONDS = 24 * 60 * 60
+local _window = nil
+
+local function useKeys(prefix)
+	KEY_CMD = prefix .. "cmd_"
+	KEY_RESULT = prefix .. "result_"
+	KEY_STOP = prefix .. "stop"
+	KEY_INBOX = prefix .. "inbox"
+	KEY_ALIVE = prefix .. "alive"
+	KEY_PLAYERS = prefix .. "players"
+	KEY_OWNER = prefix .. "owner_client"
+	KEY_CTXS = prefix .. "ctxs"
+end
+-- The unscoped keys of plugins from before windows were told apart.
+local LEGACY_PREFIX = "__cubesMCP_"
+useKeys(LEGACY_PREFIX)
+
+-- Which Studio window this bus belongs to. Called before the bus is used.
+function PlaytestBus.setWindow(id)
+	_window = id
+	useKeys(LEGACY_PREFIX .. id .. "_")
+end
 
 local function setSetting(key, value)
 	if not _plugin then return end
@@ -150,9 +178,9 @@ local function openInbox(inboxKey)
 	return inbox
 end
 
--- Wipe all __cubesMCP_* settings. Called at the start of every play so we don't
--- inherit ghost commands/results from a prior session.
-function PlaytestBus.cleanup()
+-- Wipe the settings under the current keys. There's no enumerate API on settings,
+-- so commands and answers are found through the inboxes that listed them.
+local function wipe()
 	local ctxs = { "server", "client" }
 	for _, key in ipairs({ KEY_PLAYERS, KEY_CTXS }) do
 		local raw = getSetting(key)
@@ -169,17 +197,63 @@ function PlaytestBus.cleanup()
 	setSetting(KEY_PLAYERS, nil)
 	setSetting(KEY_CTXS, nil)
 	for _, ctx in ipairs(ctxs) do
+		local raw = getSetting(KEY_INBOX .. ctx)
+		local ok, ids = pcall(function() return HttpService:JSONDecode(raw) end)
+		if ok and type(ids) == "table" then
+			for _, id in ipairs(ids) do
+				setSetting(KEY_CMD .. tostring(id), nil)
+				setSetting(KEY_RESULT .. tostring(id), nil)
+			end
+		end
 		setSetting(KEY_INBOX .. ctx, nil)
 		setSetting(KEY_ALIVE .. ctx, nil)
 	end
 	setSetting(KEY_OWNER, nil)
+end
+
+local function knownWindows()
+	local ok, map = pcall(function() return HttpService:JSONDecode(getSetting(KEY_WINDOWS)) end)
+	return if ok and type(map) == "table" then map else {}
+end
+
+local function rememberWindow()
+	local map = knownWindows()
+	map[_window] = os.time()
+	setSetting(KEY_WINDOWS, HttpService:JSONEncode(map))
+end
+
+-- Called at the start of every play so we don't inherit ghost commands/results
+-- from a prior session of this window.
+function PlaytestBus.cleanup()
+	wipe()
 	for _, id in ipairs(abandoned) do
 		setSetting(KEY_RESULT .. id, nil)
 	end
 	table.clear(abandoned)
-	-- Best-effort: there's no enumerate API on settings, so we rely on the
-	-- per-id clears that bootstrap+plugin do on consume. The inbox+stop
-	-- wipe is the only one we can guarantee here.
+	rememberWindow()
+end
+
+-- Clear what closed windows, and plugins from before windows were told apart,
+-- left in the store. Called once, when the edit plugin loads. A window that is
+-- only idle loses nothing: its keys matter during a test, and starting one puts
+-- it back on the list.
+function PlaytestBus.sweep()
+	local map = knownWindows()
+	useKeys(LEGACY_PREFIX)
+	if not PlaytestBus.isAnyLive() then wipe() end
+	for id, at in pairs(map) do
+		if id ~= _window and os.time() - (tonumber(at) or 0) > WINDOW_KEEP_SECONDS then
+			useKeys(LEGACY_PREFIX .. id .. "_")
+			if not PlaytestBus.isAnyLive() then
+				wipe()
+				setSetting(PlaytestWindow.claimKey(id), nil)
+				map[id] = nil
+			end
+		end
+	end
+	useKeys(LEGACY_PREFIX .. _window .. "_")
+	map[_window] = os.time()
+	setSetting(KEY_WINDOWS, HttpService:JSONEncode(map))
 end
 
 -- Is a play DataModel currently running our bus?

@@ -711,11 +711,16 @@ export class StudioBridge implements StudioTransport {
     );
   }
 
+  resolveWindow(): string | undefined {
+    return this.connected ? this.windowFor() : undefined;
+  }
+
   /** Record or refresh a connection. Returns the id it was filed under. */
   private noteInstance(info: {
     id?: unknown;
     placeId?: unknown;
     placeName?: unknown;
+    placeTitle?: unknown;
     role?: unknown;
     transport: "websocket" | "long-poll";
     protocol: number | null;
@@ -729,6 +734,7 @@ export class StudioBridge implements StudioTransport {
       id,
       ...(typeof info.placeId === "number" ? { placeId: info.placeId } : {}),
       ...(typeof info.placeName === "string" ? { placeName: info.placeName } : {}),
+      ...(typeof info.placeTitle === "string" && info.placeTitle ? { placeTitle: info.placeTitle } : {}),
       ...(typeof info.role === "string" ? { role: info.role } : {}),
       transport: info.transport,
       writeEnabled: info.writeEnabled,
@@ -1182,6 +1188,7 @@ export class StudioBridge implements StudioTransport {
           id: msg.instanceId,
           placeId: msg.placeId,
           placeName: msg.placeName,
+          placeTitle: msg.placeTitle,
           role: msg.role,
           transport: "websocket",
           protocol: got,
@@ -1495,6 +1502,7 @@ export class StudioBridge implements StudioTransport {
       id: body.value?.instanceId,
       placeId: body.value?.placeId,
       placeName: body.value?.placeName,
+      placeTitle: body.value?.placeTitle,
       role: body.value?.role,
       transport: "long-poll",
       protocol: got,

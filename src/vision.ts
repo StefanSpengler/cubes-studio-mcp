@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 
 import type { ToolEntry, ToolContext } from "./registry.js";
+import type { StudioInstance } from "./transport.js";
 import { stateDir } from "./paths.js";
 
 /**
@@ -61,13 +62,13 @@ export type CaptureSource = "auto" | "studio" | "os";
 /**
  * When a given transport last told us it cannot capture.
  *
- * Keyed by the transport, not stored in a module variable, because "this plugin
+ * Keyed by the transport and the window, not stored in a module variable, because "this plugin
  * has no capture handler" is a fact about a CONNECTION, not about this process.
  * With one Studio window the difference is invisible; with several
  * one old plugin would otherwise suppress the Studio path for every other window
  * for a minute. A WeakMap so a dead transport takes its entry with it.
  */
-const studioCaptureUnavailableAt = new WeakMap<object, number>();
+const studioCaptureUnavailableAt = new WeakMap<object, Map<string | undefined, number>>();
 
 /** Test seam: forget what we learned about a plugin's capture support. */
 export function __resetStudioCaptureMemo(bridge?: object): void {
@@ -78,13 +79,14 @@ export function __resetStudioCaptureMemo(bridge?: object): void {
 /** The most recent transport we recorded against, so a bare reset still works. */
 let lastMemoKey: object | null = null;
 
-function studioCaptureWorthTrying(bridge: object): boolean {
-  const at = studioCaptureUnavailableAt.get(bridge) ?? 0;
+function studioCaptureWorthTrying(bridge: object, window: string | undefined): boolean {
+  const at = studioCaptureUnavailableAt.get(bridge)?.get(window) ?? 0;
   return Date.now() - at > STUDIO_CAPTURE_RETRY_MS;
 }
 
-function rememberCaptureUnavailable(bridge: object): void {
-  studioCaptureUnavailableAt.set(bridge, Date.now());
+function rememberCaptureUnavailable(bridge: object, window: string | undefined): void {
+  const byWindow = studioCaptureUnavailableAt.get(bridge) ?? new Map<string | undefined, number>();
+  studioCaptureUnavailableAt.set(bridge, byWindow.set(window, Date.now()));
   lastMemoKey = bridge;
 }
 
@@ -98,6 +100,7 @@ function rememberCaptureUnavailable(bridge: object): void {
 async function studioCapture(
   bridge: ToolContext["bridge"],
   region: Region,
+  window: string | undefined,
 ): Promise<{ base64: string; width?: number; height?: number } | null> {
   try {
     const reply = (await bridge.send(
@@ -107,12 +110,13 @@ async function studioCapture(
       // is still better than the OS path.
       { region, maxEdge: DOWNSCALE_MAX_EDGE },
       STUDIO_CAPTURE_TIMEOUT_MS,
+      window,
     )) as { png?: unknown; base64?: unknown; width?: unknown; height?: unknown; error?: unknown };
 
     const data = typeof reply?.png === "string" ? reply.png : reply?.base64;
     if (typeof data !== "string" || data.length === 0) {
       // A structured error, or a plugin that has no `capture` handler at all.
-      rememberCaptureUnavailable(bridge as object);
+      rememberCaptureUnavailable(bridge as object, window);
       return null;
     }
     return {
@@ -123,7 +127,7 @@ async function studioCapture(
   } catch {
     // unknown_tool from an older plugin, a timeout, a disconnect. All of these
     // mean "use the OS path", never "fail the screenshot".
-    rememberCaptureUnavailable(bridge as object);
+    rememberCaptureUnavailable(bridge as object, window);
     return null;
   }
 }
@@ -165,10 +169,12 @@ export function resolveInsets(region: Region, raw: unknown): Insets {
 // Platform capture backends
 // --------------------------------------------------------------------------
 
-function run(cmd: string, args: string[], timeoutMs = CAPTURE_TIMEOUT_MS, env?: Record<string, string>): Promise<void> {
+function run(cmd: string, args: string[], timeoutMs = CAPTURE_TIMEOUT_MS, env?: Record<string, string>): Promise<string> {
   return new Promise((resolve, reject) => {
     const proc = spawn(cmd, args, { windowsHide: true, ...(env ? { env: { ...process.env, ...env } } : {}) });
+    let stdout = "";
     let stderr = "";
+    proc.stdout?.on("data", (d) => (stdout += d.toString()));
     proc.stderr?.on("data", (d) => (stderr += d.toString()));
     const timer = setTimeout(() => {
       proc.kill("SIGKILL");
@@ -178,17 +184,124 @@ function run(cmd: string, args: string[], timeoutMs = CAPTURE_TIMEOUT_MS, env?: 
       clearTimeout(timer);
       reject(err);
     });
-    proc.on("exit", (code) => {
+    proc.on("close", (code) => {
       clearTimeout(timer);
-      if (code === 0) resolve();
+      if (code === 0) resolve(stdout);
       else reject(new Error(`${cmd} exited ${code}: ${stderr.trim().slice(0, 200)}`));
     });
   });
 }
 
+/** A Studio window as Windows lists it. `handle` is its HWND in decimal. */
+export interface HostWindow {
+  handle: string;
+  title: string;
+}
+
+/** What the plugin of the window we want says about it. */
+export interface WantedWindow {
+  /** The names its title bar may show, best first. Empty when no plugin is connected. */
+  names: string[];
+  /** Nothing suggests another Studio window is open, so a title we cannot match is still the one. */
+  only: boolean;
+}
+
+/** A capture that was not taken, for a reason the caller can act on. */
+class CaptureRefused extends Error {
+  constructor(
+    readonly code: string,
+    readonly hint: string,
+    readonly windows?: string[],
+  ) {
+    super(code);
+  }
+}
+
+const TITLE_SUFFIX = / - Roblox Studio\s*$/;
+
+/**
+ * Which window on the host is the wanted one, by title. Windows only says which
+ * processes have a window, and the plugin cannot see its own process id, so the
+ * title is the one thing both sides know.
+ *
+ * A place opened from a file shows its full path there while the plugin knows
+ * only the file's name. An exact name beats a title that merely starts with it:
+ * "Shop" must not match "Shop 2". Two windows that fit equally well are an error,
+ * never a guess.
+ */
+export function pickStudioWindow(windows: HostWindow[], want: WantedWindow): HostWindow {
+  if (windows.length === 0) {
+    throw new CaptureRefused("studio_window_not_found", "No Roblox Studio window is open on this machine.");
+  }
+  const placeOf = (w: HostWindow) => w.title.replace(TITLE_SUFFIX, "").trim();
+  const names = want.names.map((n) => n.trim()).filter(Boolean);
+  const file = (s: string) => s.replace(/\.rbxlx?$/i, "");
+  const fits: Array<(w: HostWindow, name: string) => boolean> = [
+    (w, name) => placeOf(w) === name,
+    (w, name) => {
+      const place = placeOf(w);
+      const base = /^(?:[A-Za-z]:[\\/]|\\\\|\/)/.test(place) ? place.slice(Math.max(place.lastIndexOf("\\"), place.lastIndexOf("/")) + 1) : place;
+      return file(base) === file(name);
+    },
+    (w, name) => w.title.startsWith(`${name} - `) || w.title.startsWith(`${name} (`),
+  ];
+  const titles = windows.map((w) => w.title);
+  for (const fit of fits) {
+    const found = windows.filter((w) => names.some((name) => fit(w, name)));
+    if (found.length === 1) return found[0];
+    if (found.length > 1) {
+      throw new CaptureRefused(
+        "studio_window_ambiguous",
+        `${found.length} Studio windows have the title of the place this call is for, so none was captured. ` +
+          "Ask the user to close the extra one, or to open the two places under different names.",
+        titles,
+      );
+    }
+  }
+  if (windows.length === 1 && want.only) return windows[0];
+  if (names.length === 0) {
+    throw new CaptureRefused(
+      "studio_window_ambiguous",
+      `${windows.length} Studio windows are open and none is connected, so there is no telling which was meant. ` +
+        "Check that the Cubes MCP plugin is on in the one to capture.",
+      titles,
+    );
+  }
+  throw new CaptureRefused(
+    "studio_window_not_matched",
+    `No Studio window has the title of the place this call is for (${names.join(", ")}), so none was captured.`,
+    titles,
+  );
+}
+
+/** Every Studio window, one per line: handle, then the title as base64 so no code page can mangle it. */
+const LIST_WINDOWS_SCRIPT = `Get-Process | Where-Object { $_.ProcessName -like 'RobloxStudio*' -and $_.MainWindowHandle -ne 0 } | ForEach-Object {
+  [Console]::Out.WriteLine("$([long]$_.MainWindowHandle) " + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string]$_.MainWindowTitle)))
+}`;
+
+export function parseWindowList(stdout: string): HostWindow[] {
+  return [...stdout.matchAll(/^(\d+) ([A-Za-z0-9+/=]*)\r?$/gm)].map((m) => ({
+    handle: m[1],
+    title: Buffer.from(m[2], "base64").toString("utf8"),
+  }));
+}
+
+async function findStudioWindow(want: WantedWindow): Promise<HostWindow> {
+  const args = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", LIST_WINDOWS_SCRIPT];
+  return pickStudioWindow(parseWindowList(await run("powershell.exe", args)), want);
+}
+
+/** What the OS path needs to find the window a call goes to. */
+function wantedWindow(bridge: ToolContext["bridge"] | undefined, window: string | undefined): WantedWindow {
+  const live: StudioInstance[] = bridge?.listInstances?.() ?? [];
+  const mine = live.find((i) => i.id === window);
+  return { names: [mine?.placeTitle, mine?.placeName].filter((n): n is string => !!n), only: live.length <= 1 };
+}
+
 /**
  * PowerShell capture. All numeric values are pre-validated integers from `px`;
- * the output path comes in through $env:CUBES_MCP_SHOT, not the script text.
+ * the output path and the window's handle come in through $env:CUBES_MCP_SHOT and
+ * $env:CUBES_MCP_HWND, not the script text.
  *
  * Studio regions are captured with PrintWindow, not by copying the screen: the
  * window renders itself into our bitmap, so a window sitting on top of Studio is
@@ -227,6 +340,7 @@ public static class CubesCap {
   public delegate bool EnumProc(IntPtr h, IntPtr l);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r);
+  [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
@@ -239,9 +353,8 @@ public static class CubesCap {
 }
 '@ } catch {}
 [void][CubesCap]::SetProcessDPIAware()
-$proc = Get-Process | Where-Object { $_.ProcessName -like 'RobloxStudio*' -and $_.MainWindowHandle -ne 0 } | Select-Object -First 1
-if (-not $proc) { [Console]::Error.WriteLine('studio_window_not_found'); exit 2 }
-$hwnd = $proc.MainWindowHandle
+$hwnd = [IntPtr][long]$env:CUBES_MCP_HWND
+if (-not [CubesCap]::IsWindow($hwnd)) { [Console]::Error.WriteLine('studio_window_not_found'); exit 2 }
 if ([CubesCap]::IsIconic($hwnd)) { [Console]::Error.WriteLine('studio_minimized'); exit 4 }
 $rect = New-Object CubesCap+R
 [void][CubesCap]::GetWindowRect($hwnd, [ref]$rect)
@@ -296,13 +409,17 @@ async function captureTempDir(): Promise<string | undefined> {
  * The 3D viewport's size in pixels, read from the plugin's camera, for an exact
  * crop. Null when there is no plugin or no answer; the insets apply then.
  */
-async function viewportPixels(bridge: ToolContext["bridge"] | undefined): Promise<{ w: number; h: number } | null> {
+async function viewportPixels(
+  bridge: ToolContext["bridge"] | undefined,
+  window: string | undefined,
+): Promise<{ w: number; h: number } | null> {
   if (!bridge?.connected) return null;
   try {
     const reply = (await bridge.send(
       "read",
       { query: "Workspace/*[ClassName=Camera]", select: ["ViewportSize"], limit: 5, prefetch: false },
       5_000,
+      window,
     )) as { items?: Array<{ props?: { ViewportSize?: { value?: unknown } } }> };
     for (const item of reply?.items ?? []) {
       const raw = item?.props?.ViewportSize?.value;
@@ -315,15 +432,22 @@ async function viewportPixels(bridge: ToolContext["bridge"] | undefined): Promis
   return null;
 }
 
-async function capture(outPath: string, region: Region, insets: Insets, viewport?: { w: number; h: number }): Promise<void> {
+async function capture(
+  outPath: string,
+  region: Region,
+  insets: Insets,
+  want: WantedWindow,
+  viewport?: { w: number; h: number },
+): Promise<void> {
   if (process.platform === "win32") {
+    const target = region === "full" ? undefined : await findStudioWindow(want);
     const tmp = await captureTempDir();
     await run(
       "powershell.exe",
       ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", windowsScript(region, insets, viewport)],
       CAPTURE_TIMEOUT_MS,
       // The path travels in an env var, never in the script text, so no quote in it can break out.
-      { CUBES_MCP_SHOT: outPath, ...(tmp ? { TMP: tmp, TEMP: tmp } : {}) },
+      { CUBES_MCP_SHOT: outPath, ...(target ? { CUBES_MCP_HWND: target.handle } : {}), ...(tmp ? { TMP: tmp, TEMP: tmp } : {}) },
     );
     return;
   }
@@ -473,12 +597,17 @@ export const screenshotTool: ToolEntry = {
       }
     }
 
+    // One window for the whole call: Studio's own capture, the viewport's size and
+    // the OS path must all be about the same one. Throws when several are open and
+    // none is chosen, as any other command does; the whole monitor needs no window.
+    const window = requested === "full" ? undefined : ctx?.bridge?.resolveWindow?.();
+
     // Studio first. It returns the framebuffer, so an overlapping window cannot
     // end up in the shot — which is the whole reason this path exists. `full`
     // means the whole monitor and is by definition an OS job.
     if (source !== "os" && requested !== "full" && ctx?.bridge?.connected) {
-      if (source === "studio" || studioCaptureWorthTrying(ctx.bridge)) {
-        const shot = await studioCapture(ctx.bridge, requested);
+      if (source === "studio" || studioCaptureWorthTrying(ctx.bridge, window)) {
+        const shot = await studioCapture(ctx.bridge, requested, window);
         if (shot) {
           // base64 is ASCII, so length is the byte count; byteLength rescans ~8ms per 4K shot.
           const bytes = shot.base64.length;
@@ -529,11 +658,15 @@ export const screenshotTool: ToolEntry = {
     // An exact viewport crop needs the camera's pixel size; only Windows can use it.
     const viewport =
       requested === "viewport" && source !== "os" && process.platform === "win32"
-        ? ((await viewportPixels(ctx?.bridge)) ?? undefined)
+        ? ((await viewportPixels(ctx?.bridge, window)) ?? undefined)
         : undefined;
     try {
-      await capture(path, requested, insets, viewport);
+      await capture(path, requested, insets, wantedWindow(ctx?.bridge, window), viewport);
     } catch (err) {
+      if (err instanceof CaptureRefused) {
+        await cleanup();
+        return { error: err.code, hint: err.hint, ...(err.windows ? { windows: err.windows } : {}) };
+      }
       // Minimized, Studio has no pixels to give, and a full-screen shot of the
       // desktop is not what was asked for. Say so instead.
       if (err instanceof Error && err.message.includes("studio_minimized")) {
