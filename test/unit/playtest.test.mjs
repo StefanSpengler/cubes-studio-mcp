@@ -81,7 +81,8 @@ describe("character_goto", () => {
     assert.match(coords, /Vector3\.new/);
 
     const ref = (await sent({ to: "Workspace.Door" })).calls[0].payload.luau;
-    assert.match(ref, /__MCP\.resolve/, "a ref or path has to go through the resolver");
+    assert.match(ref, /resolvePath\(raw\)/, "a path has to go through the resolver");
+    assert.doesNotMatch(ref.replace(/--.*/g, ""), /__MCP/, "the play DataModel has no __MCP");
   });
 
   test("it waits on MoveToFinished but does not trust it", async () => {
@@ -122,7 +123,7 @@ describe("character_goto", () => {
     const nasty = '"] end; game:Shutdown(); --';
     const luau = (await sent({ to: nasty })).calls[0].payload.luau;
     assert.doesNotMatch(luau, /(?<!\\)"\] end/, "the destination closed its own string literal");
-    assert.match(luau, /__MCP\.decode/, "arguments travel as data, not as spliced source");
+    assert.match(luau, /JSONDecode\(/, "arguments travel as data, not as spliced source");
   });
 });
 

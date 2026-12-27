@@ -374,7 +374,27 @@ const gotoBudgetMs = (args: any): number =>
 
 function gotoLuau(args: Record<string, unknown>): string {
   return `
-local a = __MCP.decode(${luaJson(args)})
+-- The play DataModel has no __MCP helper (it is built in the edit one only), so
+-- this brings the two pieces it needs.
+local a = game:GetService("HttpService"):JSONDecode(${luaJson(args)})
+-- "Workspace.Map.Door": names may hold dots themselves, so try each split.
+local function find(parent, path)
+  local whole = parent:FindFirstChild(path)
+  if whole then return whole end
+  local from = 1
+  while true do
+    local dot = string.find(path, ".", from, true)
+    if not dot then return nil end
+    local child = parent:FindFirstChild(string.sub(path, 1, dot - 1))
+    local hit = child and find(child, string.sub(path, dot + 1))
+    if hit then return hit end
+    from = dot + 1
+  end
+end
+local function resolvePath(path)
+  path = path:gsub("^game%.", ""):gsub("^workspace%.", "Workspace.")
+  return find(game, path)
+end
 local Players = game:GetService("Players")
 local PFS = game:GetService("PathfindingService")
 
@@ -391,7 +411,7 @@ local root = char and char:FindFirstChild("HumanoidRootPart")
 if not (hum and root) then return { error = "no_character", player = plr.Name } end
 
 -- Destination is one string so the tool keeps one argument: either three
--- comma-separated numbers, or anything __MCP.resolve understands.
+-- comma-separated numbers, or the path of a part or model.
 local dest
 local raw = tostring(a.to)
 local x, y, z = raw:match("^%s*(-?[%d%.]+)%s*,%s*(-?[%d%.]+)%s*,%s*(-?[%d%.]+)%s*$")
@@ -400,12 +420,14 @@ if x then
   -- would throw uncaught inside someone's running game.
   local nx, ny, nz = tonumber(x), tonumber(y), tonumber(z)
   if not (nx and ny and nz) then
-    return { error = "bad_destination", target = raw, hint = "Coordinates look like \"12, 4, -30\"." }
+    return { error = "bad_destination", target = raw, hint = "Coordinates look like 12, 4, -30." }
   end
   dest = Vector3.new(nx, ny, nz)
 else
-  local inst = __MCP.resolve(raw)
-  if not inst then return { error = "not_found", target = raw } end
+  local inst = resolvePath(raw)
+  if not inst then
+    return { error = "not_found", target = raw, hint = "Use the path in the running game, like Workspace.Map.Door. Refs from read belong to the edit place." }
+  end
   if inst:IsA("BasePart") then
     dest = inst.Position
   elseif inst:IsA("Model") then
@@ -777,7 +799,7 @@ return {
       inputSchema: {
         type: "object",
         properties: {
-          to: { type: "string", description: "A ref, a dotted path, or \"x,y,z\" world coordinates." },
+          to: { type: "string", description: "A path in the running game, or \"x,y,z\" world coordinates." },
           player: { type: "string", description: "Player name. Defaults to the first player." },
           timeout: { type: "number", minimum: 1, maximum: 60, description: "Seconds to keep walking (default 20)." },
           tolerance: { type: "number", description: "Studs from target that counts as arrived (default 4)." },

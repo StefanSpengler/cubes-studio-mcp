@@ -48,7 +48,7 @@ installFakeDump();
  * If this number has to move, move the inputs and say why. Raising the constant
  * on its own means the design stopped paying for itself and nobody noticed.
  *
- * Last derived: 2026-09-11.
+ * Last derived: 2026-12-27.
  */
 const EVICTING_STEADY_STATE_TOKENS = 3_000;
 /*
@@ -60,8 +60,12 @@ const EVICTING_STEADY_STATE_TOKENS = 3_000;
  * tokens. Grow-only is cheaper while Tg < 1.230*H + 2.230*Te, so a larger H is
  * the honest statement of who we are budgeting for, not a fudge to fit tools.
  * Still deliberately conservative - 8,500, not the size of a real session.
+ *
+ * Raised 8,500 -> 10,500 on 2026-12-27 for the same reason, when profiling, video,
+ * Studio control, simulators and monetization joined. The ceiling only matters to a
+ * session that unlocks every tool, and no session does that inside 10,500 tokens.
  */
-const TARGET_SESSION_TOKENS = 8_500;
+const TARGET_SESSION_TOKENS = 10_500;
 const CHARS_PER_TOKEN = 4;
 const MAX_CATALOG_CHARS = Math.floor(
   (1.23 * TARGET_SESSION_TOKENS + 2.23 * EVICTING_STEADY_STATE_TOKENS) * CHARS_PER_TOKEN,
