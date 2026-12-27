@@ -13,6 +13,10 @@ With it, an agent can:
 - edit your scripts, keep the old versions, and lint what it wrote if you have Selene
 - start a playtest, move the character, read the logs and change values while the game runs
 - take screenshots, so it sees what it built
+- find the slow code: which functions and which frames cost the most time
+- test on fake bad internet and other screen sizes, and record a short video (Windows only)
+- open Studio, and close it after asking you
+- list your game passes and developer products, and change them after asking you
 - save a model as `.obj` or `.glb`, and load one back in
 
 When it's done, your camera and selection go back to where you had them.
@@ -42,6 +46,14 @@ npm run doctor
 
 Other clients and errors are in [docs/SETUP.md](docs/SETUP.md) too. If you're an AI agent setting this up, follow that file from top to bottom.
 
+For Claude Code there's also a one-command way that needs no download step:
+
+```bash
+claude mcp add cubes-studio-mcp -s user -- npx -y github:StefanSpengler/cubes-studio-mcp --auto-install-plugin
+```
+
+You can work on two games at once: open both in Studio and tell each chat which window is its own.
+
 ## A real run
 
 In August 2026 I asked Claude to design a hypercar from real references, step by step, with parts that don't overlap or flicker. It took 35 minutes and 33 tool calls.
@@ -67,14 +79,17 @@ This is one call from start to end:
   <img src="docs/img/call-light.svg" alt="The plugin asks for work and the server holds the question open for up to 25 seconds. The agent sends 28 changes, the plugin runs them as one undo step, and the agent gets back what changed." width="100%">
 </picture>
 
-## 92 tools, 5 at the start
+## 102 tools, 5 at the start
 
-Every tool an agent can see costs tokens. So a session starts with five, and the agent searches for the rest when it needs them.
+Every tool an agent can see costs tokens. So a session starts with five, about 1,900 tokens, and the agent searches for the other 97 when it needs them.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/img/tools-dark.svg">
-  <img src="docs/img/tools-light.svg" alt="Five tools are loaded at the start, about 1,900 tokens. 87 more are found by searching, sorted by area. Playtest is the biggest with 29." width="100%">
-</picture>
+| Area | Tools |
+|---|---|
+| Playtest | 30 |
+| Building: instances, terrain, physics, lighting, animation, sound | 18 |
+| Scripts, debugging and speed | 19 |
+| Session, Studio windows, view and camera | 15 |
+| Assets, API docs, game passes and cloud | 15 |
 
 There's more on the tools in [docs/REFERENCE.md](docs/REFERENCE.md).
 

@@ -16,8 +16,11 @@
 |---|---|
 | **Build and script** | Atomic mutate batches, `script_edit` find/replace patches, Selene lint on every script write, `parts_grid`, `material_paint`, terrain, lighting, effects |
 | **Meshes and assets** | `mesh_export` bakes a model to `.obj` / `.glb` with colours, `mesh_import` loads one back as a MeshPart; Creator Store search, insert and upload |
-| **Playtest** | Start, stop and inspect playtests, drive the character, watch events, tail logs, run TestEZ, tune values live |
-| **See** | Screenshots of the Studio window itself, viewport-grounded reads with 2D bounding boxes, debug highlights and labels |
+| **Playtest** | Start, stop and inspect playtests, drive the character, watch events, tail logs, run TestEZ, read and change the live values your scripts hold (`tune`, `client_eval`) |
+| **Speed** | `profile_scripts` ranks functions by CPU time, `profile_frames` shows where the slowest frames went, `perf_stats` for memory and totals |
+| **Studio** | `studio_open`, `studio_close`, `network_simulate` for bad internet, `device_simulate` and `device_screenshots` for other screens |
+| **Money** | `monetization_list` and `monetization_save` for game passes and developer products |
+| **See** | Screenshots of the Studio window itself, `video_record` to MP4 (Windows, needs FFmpeg), viewport-grounded reads with 2D bounding boxes, debug highlights and labels |
 | **Remember** | A per-place profile of style and decisions, tool-call history, macros, snapshots and diffs; `code_mirror` keeps every script as a file with git history ([CODE-MIRROR.md](CODE-MIRROR.md)) |
 | **Stay out of your way** | The activity bar says what it's doing in one word; camera, selection and camera-speed changes it made are put back when it's done |
 | **Safety** | Allow writes toggle, confirmation for destructive batches, a bearer token on the bridge, a read-only build |

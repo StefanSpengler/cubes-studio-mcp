@@ -15,7 +15,9 @@
 	  Mutate       - the write path (atomic undo waypoints)
 	  Diagnostics  - structured error / playtest stream
 	  Viewport     - vision-grounded scene capture
-	  EventWatch   - RBXScriptSignal observer (event_watch / drain / unwatch)
+	  PlaytestBus  - commands to a running playtest, over shared plugin settings
+  PlaytestWindow - which Studio window a playtest belongs to
+  EventWatch   - RBXScriptSignal observer (event_watch / drain / unwatch)
 	  Transport    - the HTTP long-poll loop + connection status
 	  StatusUi     - the dockable connection status panel
 
@@ -40,14 +42,27 @@ if _RS:IsRunning() then
 		-- :GetSetting work as the bidirectional command channel with the edit-DM plugin.
 		local PlaytestBus = require(script.PlaytestBus)
 		PlaytestBus.bind(plugin)
-		task.spawn(function() PlaytestBus.startServerBus() end)
-		print("[Cubes MCP] play-DM Server clone; cross-DM bus active")
+		local PlaytestWindow = require(script.PlaytestWindow)
+		PlaytestWindow.bind(plugin)
+		task.spawn(function()
+			local window = PlaytestWindow.resolveServer()
+			if not window then return end
+			PlaytestBus.setWindow(window)
+			PlaytestBus.startServerBus()
+		end)
 	else
 		-- Client-side play DM. Camera, GUI and every render-time signal live
 		-- only here, so this context runs its own bus for client_eval/capture.
 		local PlaytestBus = require(script.PlaytestBus)
 		PlaytestBus.bind(plugin)
-		task.spawn(function() PlaytestBus.startClientBus() end)
+		local PlaytestWindow = require(script.PlaytestWindow)
+		PlaytestWindow.bind(plugin)
+		task.spawn(function()
+			local window = PlaytestWindow.resolveClient()
+			if not window then return end
+			PlaytestBus.setWindow(window)
+			PlaytestBus.startClientBus()
+		end)
 	end
 	return
 end
@@ -66,6 +81,7 @@ local Transport = require(script.Transport)
 local StatusUi = require(script.StatusUi)
 local EventWatch = require(script.EventWatch)
 local PlaytestBus = require(script.PlaytestBus)
+local PlaytestWindow = require(script.PlaytestWindow)
 local HudOverlay = require(script.HudOverlay)
 local Undo = require(script.Undo)
 
@@ -113,8 +129,13 @@ end
 -- (custom port) across plugin reloads and edit↔play transitions.
 Transport.bindPlugin(plugin)
 -- Bind to PlaytestBus too: it uses plugin:SetSetting / GetSetting as the
--- cross-DM signal channel for character_* tools during Play Solo.
+-- cross-DM signal channel for character_* tools during Play Solo. Those settings
+-- are shared by every Studio window, so the bus works under this window's id.
 PlaytestBus.bind(plugin)
+PlaytestWindow.bind(plugin)
+PlaytestBus.setWindow(PlaytestWindow.id())
+PlaytestBus.sweep()
+local stopWatchingPlay = PlaytestWindow.watch(function() return PlaytestBus.isLive("server") end)
 
 -- Toolbar button shows / hides the status panel.
 local toolbar = plugin:CreateToolbar("Cubes MCP")
@@ -171,6 +192,7 @@ end)
 
 plugin.Unloading:Connect(function()
 	Transport.stop()
+	stopWatchingPlay()
 	Diagnostics.stop()
 	EventWatch.stopAll()
 	HudOverlay.destroy()

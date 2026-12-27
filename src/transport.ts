@@ -26,6 +26,8 @@ export interface StudioInstance {
   id: string;
   placeId?: number;
   placeName?: string;
+  /** The published place's name, which Studio puts in its title bar. Absent from older plugins. */
+  placeTitle?: string;
   /** What the plugin calls itself: "edit", "server", "client-1", ... */
   role?: string;
   transport: "websocket" | "long-poll";
@@ -45,6 +47,29 @@ const SIDE_PLACE = /photo.?booth/i;
 /** The windows an untargeted command may land in: every one that is not a side window. */
 export function mainWindows<T extends { placeName?: string }>(live: T[]): T[] {
   return live.filter((i) => !SIDE_PLACE.test(i.placeName ?? ""));
+}
+
+/**
+ * The window an untargeted command would go to right now, or undefined when that
+ * is open (several windows, none chosen). Never throws and changes nothing: for
+ * bookkeeping. Something that acts on a window uses `resolveWindow`.
+ */
+export function currentWindow(bridge: StudioTransport): string | undefined {
+  const live = bridge.listInstances?.() ?? [];
+  const chosen = bridge.chosenInstance;
+  if (chosen) return live.some((i) => i.id === chosen) ? chosen : undefined;
+  const main = mainWindows(live);
+  return main.length === 1 ? main[0].id : undefined;
+}
+
+/** `window` and every other open window of the same place, which share its save data and scripts. */
+export function samePlaceWindows(bridge: StudioTransport, window: string | undefined): string[] {
+  if (window === undefined) return [];
+  const live = bridge.listInstances?.() ?? [];
+  const mine = live.find((i) => i.id === window);
+  // An unpublished place has id 0, like every other one, so its name decides.
+  const same = (i: StudioInstance) => (i.placeId || i.placeName) === (mine?.placeId || mine?.placeName);
+  return [window, ...live.filter((i) => mine && i.id !== window && same(i)).map((i) => i.id)];
 }
 
 export interface StudioTransport {
@@ -69,6 +94,12 @@ export interface StudioTransport {
    * transport (Open Cloud) has no notion of a window at all.
    */
   listInstances?(): StudioInstance[];
+  /**
+   * The window `send` would pick for an untargeted command, failing the same way.
+   * A tool that checks a window and then acts on it resolves it once and passes
+   * it as `target`, so both land in the same one. Undefined when none is known.
+   */
+  resolveWindow?(): string | undefined;
   /** Send later calls to this window. False if it is not connected. */
   chooseInstance?(id: string): boolean;
   /** The window chosen with `chooseInstance`, if any. */

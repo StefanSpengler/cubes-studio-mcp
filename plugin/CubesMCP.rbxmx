@@ -20,7 +20,9 @@
 	  Mutate       - the write path (atomic undo waypoints)
 	  Diagnostics  - structured error / playtest stream
 	  Viewport     - vision-grounded scene capture
-	  EventWatch   - RBXScriptSignal observer (event_watch / drain / unwatch)
+	  PlaytestBus  - commands to a running playtest, over shared plugin settings
+  PlaytestWindow - which Studio window a playtest belongs to
+  EventWatch   - RBXScriptSignal observer (event_watch / drain / unwatch)
 	  Transport    - the HTTP long-poll loop + connection status
 	  StatusUi     - the dockable connection status panel
 
@@ -45,14 +47,27 @@ if _RS:IsRunning() then
 		-- :GetSetting work as the bidirectional command channel with the edit-DM plugin.
 		local PlaytestBus = require(script.PlaytestBus)
 		PlaytestBus.bind(plugin)
-		task.spawn(function() PlaytestBus.startServerBus() end)
-		print("[Cubes MCP] play-DM Server clone; cross-DM bus active")
+		local PlaytestWindow = require(script.PlaytestWindow)
+		PlaytestWindow.bind(plugin)
+		task.spawn(function()
+			local window = PlaytestWindow.resolveServer()
+			if not window then return end
+			PlaytestBus.setWindow(window)
+			PlaytestBus.startServerBus()
+		end)
 	else
 		-- Client-side play DM. Camera, GUI and every render-time signal live
 		-- only here, so this context runs its own bus for client_eval/capture.
 		local PlaytestBus = require(script.PlaytestBus)
 		PlaytestBus.bind(plugin)
-		task.spawn(function() PlaytestBus.startClientBus() end)
+		local PlaytestWindow = require(script.PlaytestWindow)
+		PlaytestWindow.bind(plugin)
+		task.spawn(function()
+			local window = PlaytestWindow.resolveClient()
+			if not window then return end
+			PlaytestBus.setWindow(window)
+			PlaytestBus.startClientBus()
+		end)
 	end
 	return
 end
@@ -71,6 +86,7 @@ local Transport = require(script.Transport)
 local StatusUi = require(script.StatusUi)
 local EventWatch = require(script.EventWatch)
 local PlaytestBus = require(script.PlaytestBus)
+local PlaytestWindow = require(script.PlaytestWindow)
 local HudOverlay = require(script.HudOverlay)
 local Undo = require(script.Undo)
 
@@ -118,8 +134,13 @@ end
 -- (custom port) across plugin reloads and edit↔play transitions.
 Transport.bindPlugin(plugin)
 -- Bind to PlaytestBus too: it uses plugin:SetSetting / GetSetting as the
--- cross-DM signal channel for character_* tools during Play Solo.
+-- cross-DM signal channel for character_* tools during Play Solo. Those settings
+-- are shared by every Studio window, so the bus works under this window's id.
 PlaytestBus.bind(plugin)
+PlaytestWindow.bind(plugin)
+PlaytestBus.setWindow(PlaytestWindow.id())
+PlaytestBus.sweep()
+local stopWatchingPlay = PlaytestWindow.watch(function() return PlaytestBus.isLive("server") end)
 
 -- Toolbar button shows / hides the status panel.
 local toolbar = plugin:CreateToolbar("Cubes MCP")
@@ -176,6 +197,7 @@ end)
 
 plugin.Unloading:Connect(function()
 	Transport.stop()
+	stopWatchingPlay()
 	Diagnostics.stop()
 	EventWatch.stopAll()
 	HudOverlay.destroy()
@@ -203,7 +225,7 @@ local Config = {}
 
 -- Human-facing version string (shown in the status panel). Bump when shipping
 -- a noticeable plugin change. Independent from PROTOCOL_VERSION below.
-Config.VERSION = "0.4.0"
+Config.VERSION = "0.5.0"
 
 Config.DEFAULT_PORT = 44820
 Config.HOST_NAME = "localhost"
@@ -516,6 +538,233 @@ return EventWatch
       </Properties>
     </Item>
     <Item class="ModuleScript" referent="4">
+      <Properties>
+        <string name="Name">GameEval</string>
+        <string name="Source"><![CDATA[--!nonstrict
+-- Adapted from chrrxs/robloxstudio-mcp (MIT): EvalBridges, EvalRuntimeHandlers.
+--
+-- Runs Luau in the game's own script VM during a playtest.
+--
+-- A chunk compiled by the plugin runs in the plugin's VM, which keeps its own
+-- require cache: `require(SomeModule)` there returns a fresh copy, not the table
+-- the running game scripts hold. So this puts a real Script (server) or
+-- LocalScript (client) in the running game, hands it each chunk as a
+-- ModuleScript, and lets it do the require.
+--
+-- Created on first use and only in a running play DataModel, so it is gone when
+-- the test ends and never touches the edit place. Scripts under an Actor have a
+-- VM each, so a module only they require is still out of reach.
+
+local HttpService = game:GetService("HttpService")
+local LogService = game:GetService("LogService")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local ServerScriptService = game:GetService("ServerScriptService")
+
+local GameEval = {}
+
+local BRIDGE_NAME = "__CubesMCP_GameEval"
+local CHUNK_NAME = "__CubesMCP_Chunk"
+-- How long the bridge gets to appear, and then to pick a chunk up.
+local READY_WITHIN = 2
+
+-- A BindableFunction mangles tables (mixed keys, metatables, functions), so the
+-- answer is made JSON-safe and encoded on the game side and crosses as a string.
+local BRIDGE_SOURCE = [==[
+-- Made by the Cubes MCP plugin for this playtest only; never saved to the place.
+local HttpService = game:GetService("HttpService")
+if not game:GetService("RunService"):IsStudio() then return end
+
+local MAX_DEPTH = 10
+local MAX_NODES = 20000
+
+local function clean(v, depth, open, count)
+	local t = typeof(v)
+	if t == "string" or t == "boolean" then return v end
+	if t == "number" then
+		if v ~= v or v == math.huge or v == -math.huge then return tostring(v) end
+		return v
+	end
+	if t == "Instance" then return { __path = v:GetFullName(), __class = v.ClassName } end
+	if t == "EnumItem" then return { __enum = tostring(v) } end
+	if t ~= "table" then return { __t = t, value = tostring(v) } end
+	if open[v] then return "<cycle>" end
+	if depth >= MAX_DEPTH then return "<max-depth>" end
+	open[v] = true
+	local keys, array = 0, true
+	-- next, not pairs: a metatable's __iter must not decide what is in the table.
+	for k in next, v do
+		keys += 1
+		if type(k) ~= "number" or k < 1 or k % 1 ~= 0 then array = false end
+	end
+	array = array and keys == rawlen(v)
+	local out = {}
+	for k, item in next, v do
+		count.n += 1
+		if count.n > MAX_NODES then
+			if not array then out.__truncated = true end
+			break
+		end
+		out[if array then k else tostring(k)] = clean(item, depth + 1, open, count)
+	end
+	open[v] = nil
+	return out
+end
+
+local bridge = Instance.new("BindableFunction")
+bridge.Name = "Run"
+bridge.Archivable = false
+bridge.OnInvoke = function(chunk)
+	-- The plugin gave up on this one and ran it itself.
+	if chunk:GetAttribute("Cancelled") then return "cancelled", "" end
+	chunk:SetAttribute("Started", true)
+	local loaded, fn = pcall(require, chunk)
+	if not loaded then return "load_error", tostring(fn) end
+	local ok, ret = pcall(fn)
+	if not ok then return "runtime_error", tostring(ret) end
+	local encoded, json = pcall(function()
+		return HttpService:JSONEncode({
+			value = if ret == nil then { __void = true } else clean(ret, 0, {}, { n = 0 }),
+		})
+	end)
+	if not encoded then return "encode_failed", tostring(json) end
+	return "ok", json
+end
+bridge.Parent = script
+]==]
+
+local bridgeScript = nil
+
+-- Returns the BindableFunction, or nil and why there is none.
+local function ensureBridge()
+	if not RunService:IsRunning() then
+		return nil, "no playtest is running in this DataModel"
+	end
+	if not (bridgeScript and bridgeScript.Parent) then
+		local isServer = RunService:IsServer()
+		local home = ServerScriptService
+		if not isServer then
+			local me = Players.LocalPlayer
+			home = me and me:WaitForChild("PlayerScripts", 5)
+			if not home then return nil, "this client has no PlayerScripts" end
+		end
+		-- WaitForChild yields, so another chunk may have made it meanwhile.
+		if not (bridgeScript and bridgeScript.Parent) then
+			local made, err = pcall(function()
+				local old = home:FindFirstChild(BRIDGE_NAME)
+				if old then old:Destroy() end
+				local s = Instance.new(if isServer then "Script" else "LocalScript")
+				s.Name = BRIDGE_NAME
+				s.Archivable = false
+				s.Source = BRIDGE_SOURCE
+				s.Parent = home
+				bridgeScript = s
+			end)
+			if not made then return nil, "the bridge script could not be created: " .. tostring(err) end
+		end
+	end
+	local bridge = bridgeScript:WaitForChild("Run", READY_WITHIN)
+	if not bridge then return nil, "the bridge script did not start" end
+	return bridge
+end
+
+-- "ServerScriptService.__CubesMCP_GameEval.__CubesMCP_Chunk:3: x" -> "luau:3: x"
+local function tidy(message)
+	return (string.gsub(message, "[%w_%.]*" .. CHUNK_NAME, "luau"))
+end
+
+-- require() reports every load failure with one generic line; the real one goes
+-- to the log a frame later.
+local function loadError(message, historyStart)
+	task.wait(0.05)
+	local history = LogService:GetLogHistory()
+	for i = #history, historyStart + 1, -1 do
+		local entry = history[i]
+		if entry.messageType == Enum.MessageType.MessageError
+			and string.find(entry.message, CHUNK_NAME .. ":%d+") then
+			return entry.message
+		end
+	end
+	return message
+end
+
+-- Returns ran, success, value|error. When ran is false the second value is the
+-- reason, and the chunk is certain not to have run, so the caller may run it
+-- another way.
+function GameEval.run(src)
+	-- Compiling runs nothing, and loadstring gives the exact error.
+	local canCompile, fn, compileErr = pcall(loadstring, src)
+	if canCompile and fn == nil then
+		return true, false, { code = "compile_error", message = tostring(compileErr) }
+	end
+
+	local bridge, why = ensureBridge()
+	if not bridge then return false, why end
+
+	local chunk = Instance.new("ModuleScript")
+	chunk.Name = CHUNK_NAME
+	chunk.Archivable = false
+	-- On one line with the source, so line numbers stay the caller's.
+	local set, setErr = pcall(function()
+		chunk.Source = "return function(...) " .. src .. "\nend"
+		chunk.Parent = bridgeScript
+	end)
+	if not set then
+		chunk:Destroy()
+		return false, "the chunk could not be written to a ModuleScript: " .. tostring(setErr)
+	end
+
+	local historyStart = #LogService:GetLogHistory()
+	local done, invoked, status, body = false, false, nil, nil
+	task.spawn(function()
+		invoked, status, body = pcall(function() return bridge:Invoke(chunk) end)
+		done = true
+	end)
+	-- Invoke waits forever on a bridge that died, so give up unless the chunk was
+	-- picked up. Once it was, it may have had effects: never run it again.
+	local deadline = os.clock() + READY_WITHIN
+	while not done do
+		if not chunk:GetAttribute("Started") and os.clock() >= deadline then
+			chunk:SetAttribute("Cancelled", true)
+			chunk:Destroy()
+			if bridgeScript then bridgeScript:Destroy() end
+			bridgeScript = nil
+			return false, "the bridge script did not answer"
+		end
+		task.wait()
+	end
+	local started = chunk:GetAttribute("Started")
+	chunk:Destroy()
+
+	if not invoked then
+		if not started then return false, "the bridge call failed: " .. tostring(status) end
+		return true, false, { code = "runtime_error", message = tidy(tostring(status)) }
+	end
+	if status == "ok" then
+		local decoded, answer = pcall(function() return HttpService:JSONDecode(body) end)
+		if not decoded then
+			return true, false, { code = "encode_failed", message = tostring(answer) }
+		end
+		return true, true, answer.value
+	elseif status == "load_error" then
+		return true, false, { code = "compile_error", message = tidy(loadError(body, historyStart)) }
+	elseif status == "runtime_error" then
+		local message = tidy(body)
+		if string.find(message, "lacking capability", 1, true) then
+			message ..= ' (game scripts can\'t use this API; context "plugin" can)'
+		end
+		return true, false, { code = "runtime_error", message = message }
+	elseif status == "cancelled" then
+		return false, "the bridge call was cancelled"
+	end
+	return true, false, { code = status or "runtime_error", message = tostring(body) }
+end
+
+return GameEval
+]]></string>
+      </Properties>
+    </Item>
+    <Item class="ModuleScript" referent="5">
       <Properties>
         <string name="Name">HudOverlay</string>
         <string name="Source"><![CDATA[--!nonstrict
@@ -1135,7 +1384,7 @@ return HudOverlay
 ]]></string>
       </Properties>
     </Item>
-    <Item class="ModuleScript" referent="5">
+    <Item class="ModuleScript" referent="6">
       <Properties>
         <string name="Name">MeshTools</string>
         <string name="Source"><![CDATA[--!nonstrict
@@ -1672,7 +1921,7 @@ return MeshTools
 ]]></string>
       </Properties>
     </Item>
-    <Item class="ModuleScript" referent="6">
+    <Item class="ModuleScript" referent="7">
       <Properties>
         <string name="Name">Mutate</string>
         <string name="Source"><![CDATA[--!nonstrict
@@ -2201,7 +2450,7 @@ return Mutate
 ]]></string>
       </Properties>
     </Item>
-    <Item class="ModuleScript" referent="7">
+    <Item class="ModuleScript" referent="8">
       <Properties>
         <string name="Name">PlaytestBus</string>
         <string name="Source"><![CDATA[--!nonstrict
@@ -2227,7 +2476,10 @@ return Mutate
 -- which is shared across DM clones — so a write from the edit DM is visible
 -- from the play DM and vice versa.
 --
--- PROTOCOL (settings keys are all under the "__cubesMCP_*" namespace)
+-- That store is also shared by every other Studio window, so each key carries the
+-- id of the window it belongs to (setWindow; PlaytestWindow finds the id).
+--
+-- PROTOCOL (every key below really starts "__cubesMCP_<window id>_")
 -- ==================================================================
 --   __cubesMCP_cmd_<id>     (string|nil) JSON {tool=string, args=table}
 --                           Written by plugin (edit DM), consumed by bootstrap.
@@ -2244,31 +2496,58 @@ return Mutate
 
 local HttpService = game:GetService("HttpService")
 local RunService = game:GetService("RunService")
+local GameEval = require(script.Parent.GameEval)
+local PlaytestWindow = require(script.Parent.PlaytestWindow)
 local ViewGuard = require(script.Parent.ViewGuard)
+local Profilers = require(script.Parent.Profilers)
 
 local PlaytestBus = {}
 
 local _plugin = nil
 local _cmdCounter = 0
 
-local KEY_CMD = "__cubesMCP_cmd_"
-local KEY_RESULT = "__cubesMCP_result_"
-local KEY_STOP = "__cubesMCP_stop"
-local KEY_INBOX = "__cubesMCP_inbox"
+-- All set by setWindow, before anything reads them.
+local KEY_CMD, KEY_RESULT, KEY_STOP, KEY_INBOX
 -- Written by whichever play-DM context is running the bus, every loop tick.
 -- The edit DM uses its freshness as the ONLY authority on "is a playtest live".
-local KEY_ALIVE = "__cubesMCP_alive"
+local KEY_ALIVE
 -- Seconds of silence before the edit DM calls the play DM gone.
 local ALIVE_WINDOW = 5
 -- The test's player names (JSON list, sorted), written by the server bus. Each
 -- client also serves its own inbox, KEY_INBOX .. "client:" .. its name, so a
 -- multi-player test can reach any one of them.
-local KEY_PLAYERS = "__cubesMCP_players"
+local KEY_PLAYERS
 -- Which client serves the plain "client" inbox.
-local KEY_OWNER = "__cubesMCP_owner_client"
+local KEY_OWNER
 -- JSON list of every "client:<name>" ctx sent to, so cleanup() can wipe them.
-local KEY_CTXS = "__cubesMCP_ctxs"
+local KEY_CTXS
 local PLAYERS_EVERY = 1
+
+-- Every window id that has used the store -> os.time() of its last test start.
+-- Settings can't be listed, so this is how a closed window's keys are found.
+local KEY_WINDOWS = "__cubesMCP_windows"
+local WINDOW_KEEP_SECONDS = 24 * 60 * 60
+local _window = nil
+
+local function useKeys(prefix)
+	KEY_CMD = prefix .. "cmd_"
+	KEY_RESULT = prefix .. "result_"
+	KEY_STOP = prefix .. "stop"
+	KEY_INBOX = prefix .. "inbox"
+	KEY_ALIVE = prefix .. "alive"
+	KEY_PLAYERS = prefix .. "players"
+	KEY_OWNER = prefix .. "owner_client"
+	KEY_CTXS = prefix .. "ctxs"
+end
+-- The unscoped keys of plugins from before windows were told apart.
+local LEGACY_PREFIX = "__cubesMCP_"
+useKeys(LEGACY_PREFIX)
+
+-- Which Studio window this bus belongs to. Called before the bus is used.
+function PlaytestBus.setWindow(id)
+	_window = id
+	useKeys(LEGACY_PREFIX .. id .. "_")
+end
 
 local function setSetting(key, value)
 	if not _plugin then return end
@@ -2356,9 +2635,9 @@ local function openInbox(inboxKey)
 	return inbox
 end
 
--- Wipe all __cubesMCP_* settings. Called at the start of every play so we don't
--- inherit ghost commands/results from a prior session.
-function PlaytestBus.cleanup()
+-- Wipe the settings under the current keys. There's no enumerate API on settings,
+-- so commands and answers are found through the inboxes that listed them.
+local function wipe()
 	local ctxs = { "server", "client" }
 	for _, key in ipairs({ KEY_PLAYERS, KEY_CTXS }) do
 		local raw = getSetting(key)
@@ -2375,17 +2654,63 @@ function PlaytestBus.cleanup()
 	setSetting(KEY_PLAYERS, nil)
 	setSetting(KEY_CTXS, nil)
 	for _, ctx in ipairs(ctxs) do
+		local raw = getSetting(KEY_INBOX .. ctx)
+		local ok, ids = pcall(function() return HttpService:JSONDecode(raw) end)
+		if ok and type(ids) == "table" then
+			for _, id in ipairs(ids) do
+				setSetting(KEY_CMD .. tostring(id), nil)
+				setSetting(KEY_RESULT .. tostring(id), nil)
+			end
+		end
 		setSetting(KEY_INBOX .. ctx, nil)
 		setSetting(KEY_ALIVE .. ctx, nil)
 	end
 	setSetting(KEY_OWNER, nil)
+end
+
+local function knownWindows()
+	local ok, map = pcall(function() return HttpService:JSONDecode(getSetting(KEY_WINDOWS)) end)
+	return if ok and type(map) == "table" then map else {}
+end
+
+local function rememberWindow()
+	local map = knownWindows()
+	map[_window] = os.time()
+	setSetting(KEY_WINDOWS, HttpService:JSONEncode(map))
+end
+
+-- Called at the start of every play so we don't inherit ghost commands/results
+-- from a prior session of this window.
+function PlaytestBus.cleanup()
+	wipe()
 	for _, id in ipairs(abandoned) do
 		setSetting(KEY_RESULT .. id, nil)
 	end
 	table.clear(abandoned)
-	-- Best-effort: there's no enumerate API on settings, so we rely on the
-	-- per-id clears that bootstrap+plugin do on consume. The inbox+stop
-	-- wipe is the only one we can guarantee here.
+	rememberWindow()
+end
+
+-- Clear what closed windows, and plugins from before windows were told apart,
+-- left in the store. Called once, when the edit plugin loads. A window that is
+-- only idle loses nothing: its keys matter during a test, and starting one puts
+-- it back on the list.
+function PlaytestBus.sweep()
+	local map = knownWindows()
+	useKeys(LEGACY_PREFIX)
+	if not PlaytestBus.isAnyLive() then wipe() end
+	for id, at in pairs(map) do
+		if id ~= _window and os.time() - (tonumber(at) or 0) > WINDOW_KEEP_SECONDS then
+			useKeys(LEGACY_PREFIX .. id .. "_")
+			if not PlaytestBus.isAnyLive() then
+				wipe()
+				setSetting(PlaytestWindow.claimKey(id), nil)
+				map[id] = nil
+			end
+		end
+	end
+	useKeys(LEGACY_PREFIX .. _window .. "_")
+	map[_window] = os.time()
+	setSetting(KEY_WINDOWS, HttpService:JSONEncode(map))
 end
 
 -- Is a play DataModel currently running our bus?
@@ -2434,6 +2759,11 @@ function PlaytestBus.isBound()
 	return _plugin ~= nil
 end
 
+-- Compile a chunk INSIDE the play DM. Two routes, because neither is reliable:
+--   loadstring is gated by a place setting (and ServerScriptService.LoadStringEnabled
+--   is no longer even a member, so it cannot be turned on from here).
+--   ModuleScript.Source + require needs the elevated security the plugin clone
+--   may or may not carry. require caches per Instance, so a fresh one each call.
 local function compileChunk(src)
 	local okLs, produced = pcall(function() return loadstring(src) end)
 	if okLs and type(produced) == "function" then return produced, nil, "loadstring" end
@@ -2463,6 +2793,40 @@ local function compileChunk(src)
 		return nil, { code = "compile_error", message = "chunk did not produce a function" }, nil
 	end
 	return maker, nil, "modulescript"
+end
+
+-- tune and client_eval. context "game" runs the chunk in the game's script VM
+-- (GameEval) and answers { __evalContext, value, fellBack? }, so that the caller
+-- always learns where it ran. Anything else, which is also what servers from
+-- before the option send, runs it here in the plugin VM and answers the bare value.
+local function evalChunk(args)
+	local src = tostring(args.luau or "")
+	local wantsGame = args.context == "game"
+	local fellBack = nil
+	if wantsGame then
+		local ran, success, ret = GameEval.run(src)
+		if ran then
+			if success then return true, { __evalContext = "game", value = ret } end
+			return false, ret
+		end
+		fellBack = tostring(success)
+	end
+	local function fail(code, message)
+		if fellBack then
+			message ..= " (plugin context, not the game's: " .. fellBack .. ")"
+		end
+		return false, { code = code, message = message }
+	end
+	local fn, compileErr, via = compileChunk(src)
+	if not fn then return fail(compileErr.code, compileErr.message) end
+	local ok, ret = pcall(fn)
+	if not ok then return fail("runtime_error", tostring(ret)) end
+	if ret == nil then ret = { __void = true } end
+	if wantsGame then
+		return true, { __evalContext = "plugin", value = ret, fellBack = fellBack }
+	end
+	if type(ret) == "table" and ret.__via == nil then ret.__via = via end
+	return true, ret
 end
 
 -- Allocate a fresh command id. Timestamp prefix prevents collision across plays
@@ -2869,33 +3233,7 @@ function PlaytestBus.startServerBus()
 
 	local HANDLERS = {}
 
-	-- tune: run arbitrary Luau inside the running play DM (server context). This
-	-- mirrors Transport.luau's `eval` handler exactly — same ok / compile_error /
-	-- runtime_error shapes, same {__void=true} sentinel for a nil return — so the
-	-- MCP server can treat a play-DM `tune` result the same as an edit-DM eval.
-	--
-	-- This clone runs with plugin security, where loadstring is available. Guard
-	-- anyway in case some Studio context strips it.
-	-- Compile a chunk INSIDE the play DM. Two routes, because neither is reliable:
-	--   loadstring is gated by a place setting (and ServerScriptService.LoadStringEnabled
-	--   is no longer even a member, so it cannot be turned on from here).
-	--   ModuleScript.Source + require needs the elevated security the plugin clone
-	--   may or may not carry. require caches per Instance, so a fresh one each call.
-	HANDLERS.tune = function(args)
-		local fn, compileErr, via = compileChunk(tostring(args.luau or ""))
-		if not fn then
-			return false, { code = compileErr and compileErr.code or "compile_error", message = compileErr and compileErr.message or "compile failed" }
-		end
-		local ok, ret = pcall(fn)
-		if not ok then
-			return false, { code = "runtime_error", message = tostring(ret) }
-		end
-		if ret == nil then
-			ret = { __void = true }
-		end
-		if type(ret) == "table" and ret.__via == nil then ret.__via = via end
-		return true, ret
-	end
+	HANDLERS.tune = evalChunk
 
 	HANDLERS.character_state = function(args)
 		local hum, char, hrp, err = resolveCharacter(args)
@@ -3054,6 +3392,8 @@ function PlaytestBus.startServerBus()
 	end
 
 	addViewHandlers(HANDLERS)
+	HANDLERS.script_profile = Profilers.scriptProfile
+	HANDLERS.frame_capture = function(args) return Profilers.frameCapture(_plugin, args) end
 
 	-- Read-only: the edit DM owns the inbox (see PlaytestBus.send).
 	local inbox = openInbox(KEY_INBOX .. "server")
@@ -3115,6 +3455,7 @@ function PlaytestBus.startServerBus()
 			if okDec and type(decoded) == "table" and decoded.reason then
 				reason = tostring(decoded.reason)
 			end
+			Profilers.cancel()
 			pcall(function()
 				StudioTestService:EndTest({ logs = logs, errors = errors, reason = reason })
 			end)
@@ -3127,6 +3468,7 @@ function PlaytestBus.startServerBus()
 		end
 		task.wait(0.05)
 	end
+	Profilers.cancel()
 	setS(KEY_ALIVE .. "server", nil)
 	setS(KEY_PLAYERS, nil)
 end
@@ -3313,17 +3655,9 @@ function PlaytestBus.startClientBus()
 
 	local HANDLERS = {}
 
-	HANDLERS.client_eval = function(args)
-		local fn, err, via = compileChunk(tostring(args.luau or ""))
-		if not fn then return false, err end
-		local ok, ret = pcall(fn)
-		if not ok then return false, { code = "runtime_error", message = tostring(ret) } end
-		if ret == nil then ret = { __void = true } end
-		if type(ret) == "table" and ret.__via == nil then ret.__via = via end
-		return true, ret
-	end
-
+	HANDLERS.client_eval = evalChunk
 	HANDLERS.signal_capture = makeCaptureHandler(true)
+	HANDLERS.script_profile = Profilers.scriptProfile
 	addViewHandlers(HANDLERS)
 
 	-- Every client answers to its own name; one client claims plain "client",
@@ -3369,7 +3703,865 @@ return PlaytestBus
 ]]></string>
       </Properties>
     </Item>
-    <Item class="ModuleScript" referent="8">
+    <Item class="ModuleScript" referent="9">
+      <Properties>
+        <string name="Name">PlaytestWindow</string>
+        <string name="Source"><![CDATA[--!nonstrict
+-- Adapted from chrrxs/robloxstudio-mcp (MIT)
+--
+-- Which Studio window a DataModel belongs to.
+--
+-- Plugin settings are ONE store shared by every open Studio window, so
+-- PlaytestBus puts its window's id in each key. The edit DataModel makes that id;
+-- a play DataModel (the test's server and each client, which can be separate
+-- processes) has to be told it:
+--
+--   1. A test started by the MCP server carries it in the test args, which only
+--      that test's own DataModels can read.
+--   2. Studio's own Play button passes no args. The edit DataModel sees
+--      StudioTestService.EditModeActive go false and posts a ticket on a board in
+--      the shared settings; the play server claims the one that fits its place.
+--      Test args that are not a dictionary use a ticket too.
+--   3. A test that does not flip EditModeActive leaves no ticket. Its server then
+--      asks, and the idle windows of the same place answer with one.
+--   4. The server leaves the id in ReplicatedStorage for its clients.
+--
+-- Two windows of one place that press Play together fit each other's tickets.
+-- Then nothing is claimed: no bus is better than one wired to the wrong window.
+--
+-- A window can silently overwrite another window's settings write, so tickets are
+-- published again every second and ignored once that stops.
+
+local HttpService = game:GetService("HttpService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local StudioTestService = game:GetService("StudioTestService")
+
+local PlaytestWindow = {}
+
+-- The one key added to the caller's test args.
+local ARGS_KEY = "__cubesMCP"
+local BOARD_KEY = "__cubesMCP_tickets"
+local ASK_KEY = "__cubesMCP_ask"
+local CLAIM_KEY = "__cubesMCP_claim_"
+-- Both names: a StringValue holding the window id.
+local EDIT_MARKER = "__CubesMCPWindow"
+local PLAY_MARKER = "__CubesMCPPlaytestWindow"
+
+local BEAT_SECONDS = 1
+local STALE_SECONDS = 5
+local UNCLAIMED_SECONDS = 120
+-- A ticket must be the only fit for this long, so a second window pressing Play
+-- at the same moment is noticed.
+local SETTLE_SECONDS = 1
+local ASK_AFTER_SECONDS = 4
+local WARN_AFTER_SECONDS = 15
+-- A test asked for but never begun must not swallow a later press of Play.
+local ARMED_SECONDS = 30
+
+local _plugin = nil
+
+local function get(key)
+	local ok, value = pcall(function() return _plugin:GetSetting(key) end)
+	return if ok then value else nil
+end
+
+local function set(key, value)
+	pcall(function() _plugin:SetSetting(key, value) end)
+end
+
+local function getJson(key)
+	local raw = get(key)
+	if type(raw) ~= "string" or raw == "" then return nil end
+	local ok, value = pcall(function() return HttpService:JSONDecode(raw) end)
+	return if ok and type(value) == "table" then value else nil
+end
+
+local function fresh(entry)
+	return type(entry) == "table" and type(entry.at) == "number" and math.abs(os.time() - entry.at) <= STALE_SECONDS
+end
+
+local function board()
+	local out = {}
+	for _, ticket in ipairs(getJson(BOARD_KEY) or {}) do
+		if fresh(ticket) and type(ticket.id) == "string" and type(ticket.window) == "string" then
+			out[#out + 1] = ticket
+		end
+	end
+	return out
+end
+
+-- Puts `ticket` on the board, or with nil takes the one called `id` off it.
+local function post(id, ticket)
+	local list = {}
+	local had = false
+	for _, other in ipairs(board()) do
+		if other.id == id then had = true else list[#list + 1] = other end
+	end
+	if ticket then
+		ticket.at = os.time()
+		list[#list + 1] = ticket
+	elseif not had then
+		return
+	end
+	set(BOARD_KEY, if #list > 0 then HttpService:JSONEncode(list) else nil)
+end
+
+function PlaytestWindow.bind(pluginInstance)
+	_plugin = pluginInstance
+end
+
+-- Setting key of a window's ticket claim, for PlaytestBus to wipe.
+function PlaytestWindow.claimKey(window)
+	return CLAIM_KEY .. window
+end
+
+-- ---------------------------------------------------------------------------
+-- Edit DataModel
+-- ---------------------------------------------------------------------------
+
+local editId = nil
+
+-- This window's id. Kept in CoreGui, which outlives a plugin reload but is never
+-- saved with the place or copied into a play DataModel, so a reload in the middle
+-- of a playtest finds its bus again.
+function PlaytestWindow.id()
+	if editId then return editId end
+	pcall(function()
+		local CoreGui = game:GetService("CoreGui")
+		local marker = CoreGui:FindFirstChild(EDIT_MARKER)
+		if not marker then
+			marker = Instance.new("StringValue")
+			marker.Name = EDIT_MARKER
+			marker.Value = HttpService:GenerateGUID(false)
+			marker.Archivable = false
+			marker.Parent = CoreGui
+		end
+		editId = marker.Value
+	end)
+	editId = editId or HttpService:GenerateGUID(false)
+	return editId
+end
+
+-- Test args the MCP server just started a test with, until that test begins.
+local armedAt = nil
+local myTicket = nil
+
+local function withdraw()
+	local ticket = myTicket
+	myTicket = nil
+	if ticket then post(ticket.id, nil) end
+end
+
+local function postTicket(lifetime, answers)
+	withdraw()
+	local ticket = {
+		id = HttpService:GenerateGUID(false),
+		window = PlaytestWindow.id(),
+		placeId = game.PlaceId,
+		name = game.Name,
+		answers = answers,
+	}
+	myTicket = ticket
+	post(ticket.id, ticket)
+	task.spawn(function()
+		local deadline = os.clock() + lifetime
+		while true do
+			task.wait(BEAT_SECONDS)
+			if myTicket ~= ticket then return end
+			local claim = getJson(PlaytestWindow.claimKey(ticket.window))
+			if (claim and claim.ticket == ticket.id) or os.clock() > deadline then
+				withdraw()
+				return
+			end
+			post(ticket.id, ticket)
+		end
+	end)
+end
+
+-- The test args to start a test with: the caller's own, plus this window's id.
+-- Args that cannot carry a named key are passed as they are, with a ticket instead.
+function PlaytestWindow.beginTest(testArgs)
+	armedAt = os.clock()
+	if testArgs == nil then testArgs = {} end
+	if type(testArgs) == "table" and #testArgs == 0 then
+		local out = table.clone(testArgs)
+		out[ARGS_KEY] = { window = PlaytestWindow.id() }
+		return out
+	end
+	postTicket(UNCLAIMED_SECONDS)
+	return testArgs
+end
+
+-- The test never started, or is over.
+function PlaytestWindow.endTest()
+	armedAt = nil
+	withdraw()
+end
+
+-- Watch for tests started from Studio's own buttons. `isLive` says whether this
+-- window's play server bus is up.
+function PlaytestWindow.watch(isLive)
+	local function editMode()
+		local ok, active = pcall(function() return (StudioTestService :: any).EditModeActive end)
+		return if ok then active else nil
+	end
+	local function armed()
+		return armedAt ~= nil and os.clock() - armedAt <= ARMED_SECONDS
+	end
+	local function began()
+		local expected = armed()
+		armedAt = nil
+		if not expected then postTicket(UNCLAIMED_SECONDS) end
+	end
+	local conn
+	pcall(function()
+		conn = StudioTestService:GetPropertyChangedSignal("EditModeActive"):Connect(function()
+			if editMode() == false then
+				began()
+			elseif armedAt == nil then
+				-- Armed: a new test is already on its way, and this is the last one closing.
+				withdraw()
+			end
+		end)
+	end)
+	-- Reloaded while a test that found no window yet is running.
+	if editMode() == false and not isLive() then began() end
+
+	local stopped = false
+	task.spawn(function()
+		local answered = nil
+		while not stopped do
+			task.wait(BEAT_SECONDS)
+			local ask = getJson(ASK_KEY)
+			if fresh(ask) and ask.id ~= answered and ask.placeId == game.PlaceId then
+				if not (myTicket or armed() or isLive()) then
+					answered = ask.id
+					postTicket(UNCLAIMED_SECONDS, ask.id)
+				end
+			end
+		end
+	end)
+	return function()
+		stopped = true
+		if conn then conn:Disconnect() end
+		withdraw()
+	end
+end
+
+-- ---------------------------------------------------------------------------
+-- Play DataModels
+-- ---------------------------------------------------------------------------
+
+local function fromArgs()
+	local ok, args = pcall(function() return StudioTestService:GetTestArgs() end)
+	local mine = if ok and type(args) == "table" then args[ARGS_KEY] else nil
+	return if type(mine) == "table" and type(mine.window) == "string" then mine.window else nil
+end
+
+local function fromMarker()
+	local marker = ReplicatedStorage:FindFirstChild(PLAY_MARKER)
+	return if marker and marker:IsA("StringValue") and marker.Value ~= "" then marker.Value else nil
+end
+
+-- The tickets this play server could belong to.
+local function fitting(me)
+	local played, answers = {}, {}
+	for _, ticket in ipairs(board()) do
+		local claim = getJson(PlaytestWindow.claimKey(ticket.window))
+		local taken = claim and claim.ticket == ticket.id and claim.by ~= me
+		if ticket.placeId == game.PlaceId and not taken then
+			if ticket.answers == nil then
+				played[#played + 1] = ticket
+			elseif ticket.answers == me then
+				answers[#answers + 1] = ticket
+			end
+		end
+	end
+	-- A window that saw its own Play begin beats one that only answered.
+	local list = if #played > 0 then played else answers
+	local named = {}
+	for _, ticket in ipairs(list) do
+		if ticket.name == game.Name then named[#named + 1] = ticket end
+	end
+	-- The name only counts when it tells some of them apart.
+	return if #named > 0 then named else list
+end
+
+local function claimTicket()
+	local me = HttpService:GenerateGUID(false)
+	local startedAt = os.clock()
+	local settling, settlingSince = nil, 0
+	local askedAt = -math.huge
+	local warned = false
+	while RunService:IsRunning() do
+		local now = os.clock()
+		local list = fitting(me)
+		local only = if #list == 1 then list[1] else nil
+		if not only then
+			settling = nil
+		elseif settling ~= only.id then
+			settling, settlingSince = only.id, now
+		elseif now - settlingSince >= SETTLE_SECONDS then
+			local key = PlaytestWindow.claimKey(only.window)
+			set(key, HttpService:JSONEncode({ ticket = only.id, by = me }))
+			task.wait(0.25)
+			local claim = getJson(key)
+			if claim and claim.ticket == only.id and claim.by == me then return only.window end
+			settling = nil
+		end
+		if #list == 0 and now - startedAt >= ASK_AFTER_SECONDS and now - askedAt >= BEAT_SECONDS then
+			askedAt = now
+			set(ASK_KEY, HttpService:JSONEncode({ id = me, placeId = game.PlaceId, at = os.time() }))
+		end
+		if not warned and now - startedAt >= WARN_AFTER_SECONDS then
+			warned = true
+			warn(
+				if #list > 1
+					then "[Cubes MCP] several windows of this place started a playtest together, so this one is not connected. Stop it and press Play again."
+					else "[Cubes MCP] no Studio window claims this playtest, so MCP tools cannot reach it. Restart Studio if the plugin was just updated."
+			)
+		end
+		task.wait(0.25)
+	end
+	return nil
+end
+
+-- The id of the edit window this play server belongs to. Yields; nil when the
+-- test ended before that was known.
+function PlaytestWindow.resolveServer()
+	local window = fromArgs() or fromMarker() or claimTicket()
+	if window and not fromMarker() then
+		-- Runtime only: a play DataModel is thrown away, never saved.
+		pcall(function()
+			local marker = Instance.new("StringValue")
+			marker.Name = PLAY_MARKER
+			marker.Value = window
+			marker.Archivable = false
+			marker.Parent = ReplicatedStorage
+		end)
+	end
+	return window
+end
+
+function PlaytestWindow.resolveClient()
+	while RunService:IsRunning() do
+		local window = fromArgs() or fromMarker()
+		if window then return window end
+		task.wait(0.25)
+	end
+	return nil
+end
+
+return PlaytestWindow
+]]></string>
+      </Properties>
+    </Item>
+    <Item class="ModuleScript" referent="10">
+      <Properties>
+        <string name="Name">Profilers</string>
+        <string name="Source"><![CDATA[--!nonstrict
+-- Which code is slow: the two engine profilers, driven from inside a playtest.
+-- Adapted from chrrxs/robloxstudio-mcp (MIT).
+--
+-- Both run in the play DataModel (PlaytestBus handlers), and both put the
+-- profiler back the way it was found, also on an error or when the test ends.
+--
+--   scriptProfile  ScriptProfilerService: which functions use the CPU. The raw
+--                  profile can be megabytes and the bus is made of plugin
+--                  settings, so it is summed up here and only a ranked list leaves.
+--   frameCapture   MicroProfilerService: where frame time goes. Decoding a
+--                  capture in Luau is about 100x slower than on the server, so
+--                  the raw bytes are POSTed to the bridge and read there
+--                  (src/micro-profiler.ts). Only the play SERVER can do this:
+--                  clients may not make HTTP requests.
+
+local HttpService = game:GetService("HttpService")
+local Config = require(script.Parent.Config)
+
+local Profilers = {}
+
+-- What is running now, so Profilers.cancel() can stop it when the test ends.
+local stopScriptProfile = nil
+local stopFrameCapture = nil
+
+local function failure(code, message, hint)
+	return false, { code = code, message = message, hint = hint }
+end
+
+-- ---------------------------------------------------------------------------
+-- Script profiler
+-- ---------------------------------------------------------------------------
+
+-- The engine default. 10000 is more exact but slows the game being measured.
+local SAMPLES_PER_SECOND = 1000
+
+local function round2(n)
+	return math.floor(n * 100 + 0.5) / 100
+end
+
+local function descending(key)
+	return function(a, b) return a[key] > b[key] end
+end
+
+local function firstN(list, n)
+	return table.move(list, 1, math.min(n, #list), 1, {})
+end
+
+-- Sums a decoded profile (format: create.roblox.com/docs/studio/optimization/scriptprofiler).
+-- Durations are microseconds and include callees; a node's own time is what its
+-- children leave over. Ids are 1-based.
+function Profilers.summarize(profile, opts)
+	local functions = type(profile.Functions) == "table" and profile.Functions or {}
+	local nodes = type(profile.Nodes) == "table" and profile.Nodes or {}
+	local categories = type(profile.Categories) == "table" and profile.Categories or {}
+	local filter = type(opts.filter) == "string" and opts.filter ~= "" and string.lower(opts.filter) or nil
+
+	local function sourceOf(f)
+		local s = f and f.Source
+		if type(s) == "string" and s ~= "" and s ~= "[C]" and s ~= "GC" then return s end
+		return nil
+	end
+	-- Flags bit 1 is IsPlugin; Studio's own plugins may only carry the builtin_ prefix.
+	local function isPlugin(f)
+		if bit32.band(tonumber(f.Flags) or 0, 2) ~= 0 then return true end
+		return type(f.Source) == "string" and string.sub(f.Source, 1, 8) == "builtin_"
+	end
+
+	-- Own time per function, and per script with the engine calls it makes.
+	local selfUs, scriptUs = {}, {}
+	local function walk(nodeId, fnId, owner, depth)
+		local node = nodes[nodeId]
+		if type(node) ~= "table" or depth > 180 then return end
+		local fn = functions[fnId]
+		if fn then
+			if isPlugin(fn) then owner = nil else owner = sourceOf(fn) or owner end
+		end
+		local own = tonumber(node.TotalDuration) or 0
+		local childFns = type(node.FunctionIds) == "table" and node.FunctionIds or {}
+		local childNodes = type(node.NodeIds) == "table" and node.NodeIds or {}
+		for i, childId in ipairs(childNodes) do
+			local child = nodes[childId]
+			if type(child) == "table" then
+				own -= tonumber(child.TotalDuration) or 0
+				walk(childId, childFns[i], owner, depth + 1)
+			end
+		end
+		own = math.max(0, own)
+		if fnId then selfUs[fnId] = (selfUs[fnId] or 0) + own end
+		if owner then scriptUs[owner] = (scriptUs[owner] or 0) + own end
+	end
+
+	local phases = {}
+	for _, c in ipairs(categories) do
+		local node = type(c) == "table" and nodes[c.NodeId]
+		if type(node) == "table" then
+			phases[#phases + 1] = { name = tostring(c.Name), ms = round2((tonumber(node.TotalDuration) or 0) / 1000) }
+			walk(c.NodeId, nil, nil, 0)
+		end
+	end
+	table.sort(phases, descending("ms"))
+
+	local rows = {}
+	for i, f in ipairs(functions) do
+		if type(f) == "table" then
+			local total = tonumber(f.TotalDuration) or 0
+			local source = type(f.Source) == "string" and f.Source or nil
+			local name = type(f.Name) == "string" and f.Name ~= "" and f.Name or "<anonymous>"
+			if isPlugin(f) then
+				continue -- Studio plugins, this one included: not the game
+			elseif source == nil and (selfUs[i] or 0) <= 0 then
+				-- A container ("main", "Script"), not code: its time is its children's.
+				continue
+			elseif total > 0 and (not filter or string.find(string.lower(name .. " " .. (source or "")), filter, 1, true)) then
+				rows[#rows + 1] = {
+					name = name,
+					source = source,
+					line = tonumber(f.Line),
+					ms = round2(total / 1000),
+					selfMs = round2((selfUs[i] or 0) / 1000),
+				}
+			end
+		end
+	end
+	table.sort(rows, descending("ms"))
+
+	local scripts = {}
+	for source, us in pairs(scriptUs) do
+		if us > 0 and (not filter or string.find(string.lower(source), filter, 1, true)) then
+			scripts[#scripts + 1] = { name = source, ms = round2(us / 1000) }
+		end
+	end
+	table.sort(scripts, descending("ms"))
+
+	local limit = math.clamp(math.floor(tonumber(opts.limit) or 15), 1, 50)
+	return {
+		functions = firstN(rows, limit),
+		functionCount = #rows,
+		scripts = firstN(scripts, math.min(limit, 10)),
+		phases = firstN(phases, 5),
+	}
+end
+
+function Profilers.scriptProfile(args)
+	if stopScriptProfile then
+		return failure("profiler_busy", "A script profile is already running here; retry when it returns.")
+	end
+	local RunService = game:GetService("RunService")
+	local okService, service = pcall(function() return game:GetService("ScriptProfilerService" :: any) end)
+	if not okService or not service then
+		return failure("profiler_unavailable", "ScriptProfilerService is not available: " .. tostring(service), "Update Roblox Studio.")
+	end
+	local seconds = math.clamp(tonumber(args.seconds) or 3, 0.1, 15)
+	-- On a client the profiler only accepts the local player.
+	local player = nil
+	if not RunService:IsServer() then player = game:GetService("Players").LocalPlayer end
+
+	local raw = nil
+	local connection = nil
+	local running = true
+	local function stop()
+		if not running then return end
+		running = false
+		if player then service:ClientStop(player) else service:ServerStop() end
+	end
+	stopScriptProfile = stop
+
+	local startedAt, elapsed = os.clock(), 0
+	local ok, err = pcall(function()
+		connection = service.OnNewData:Connect(function(_, json)
+			if raw == nil then raw = json end
+		end)
+		if player then service:ClientStart(player, SAMPLES_PER_SECOND) else service:ServerStart(SAMPLES_PER_SECOND) end
+		startedAt = os.clock()
+		task.wait(seconds)
+		elapsed = os.clock() - startedAt
+		stop()
+		raw = nil -- only the data asked for next; the console's live view also fires this
+		if player then service:ClientRequestData(player) else service:ServerRequestData() end
+		local deadline = os.clock() + 5
+		while raw == nil and os.clock() < deadline do task.wait(0.05) end
+	end)
+	pcall(stop)
+	if connection then connection:Disconnect() end
+	stopScriptProfile = nil
+
+	if not ok then return failure("profiler_failed", tostring(err)) end
+	if raw == nil then return failure("profiler_no_data", "ScriptProfilerService sent no data after the recording.") end
+	local okJson, profile = pcall(function() return HttpService:JSONDecode(raw) end)
+	if not okJson or type(profile) ~= "table" then
+		return failure("profiler_bad_data", "The script profile could not be read (" .. #raw .. " bytes).")
+	end
+	local out = Profilers.summarize(profile, args)
+	out.seconds = round2(elapsed)
+	return true, out
+end
+
+-- ---------------------------------------------------------------------------
+-- MicroProfiler
+--
+-- Roblox's LibMP is the documented client of MicroProfilerService, but its Luau
+-- build is 3.3 MB of compiled WASM, nearly all of it for decoding. Recording needs
+-- only a few control commands, so they are sent directly. Format (LibMP 1.1,
+-- github.com/Roblox/libmp, src/mp_api/control_channel.cpp, MIT): a 32-byte
+-- header, then a fixed struct.
+-- ---------------------------------------------------------------------------
+
+local CMD_ENABLE_PROFILER = 10
+local CMD_ENABLE_CAPTURE = 20
+local CMD_RESET_SLOT = 60
+local CMD_STREAM_STOP = 10002
+local CMD_STREAM_STATUS = 10004
+local CMD_STREAM_START = 10006
+
+local MAGIC = 0x46423041
+local HEADER = 32
+local RESPONSE_MAX = 4096
+local LIVE_SLOT = 0
+-- A stream's data trails the frame being rendered by 7 frames (measured by the
+-- reference in Studio), and stopping drops what is not written yet.
+local STREAM_TAIL_FRAMES = 8
+-- base64 of this stays well under the bridge's 8 MB body limit.
+local CHUNK_BYTES = 3 * 1024 * 1024
+
+local ticket = 0
+
+local function control(service, command, payload)
+	ticket += 1
+	local size = buffer.len(payload)
+	local message = buffer.create(HEADER + size)
+	buffer.writeu32(message, 4, MAGIC)
+	buffer.writeu16(message, 8, command)
+	buffer.writeu16(message, 10, 1) -- session
+	buffer.writeu32(message, 12, ticket)
+	buffer.writeu16(message, 16, 0x0401) -- block type; the bytes after it are request + raw
+	buffer.writeu32(message, 20, 1)
+	buffer.writeu32(message, 24, size)
+	buffer.writeu32(message, 28, size)
+	buffer.copy(message, HEADER, payload)
+	local response = buffer.create(RESPONSE_MAX)
+	local got = service:ProcessCommand(message, 0, HEADER + size, response, 0, RESPONSE_MAX)
+	if got <= HEADER or buffer.readu32(response, 4) ~= MAGIC then return nil end
+	if buffer.readu16(response, 8) ~= command or buffer.readu32(response, 12) ~= ticket then return nil end
+	if buffer.readu8(response, 18) ~= 1 then return nil end -- not a response
+	return response
+end
+
+local function controlBool(service, command, value)
+	local payload = buffer.create(1)
+	buffer.writeu8(payload, 0, value and 1 or 0)
+	local response = control(service, command, payload)
+	return response ~= nil and buffer.readu8(response, HEADER) ~= 0
+end
+
+local function controlU32(service, command, value)
+	local payload = buffer.create(4)
+	buffer.writeu32(payload, 0, value)
+	local response = control(service, command, payload)
+	return response ~= nil and buffer.readu8(response, HEADER) ~= 0
+end
+
+local function streamStatus(service)
+	local response = control(service, CMD_STREAM_STATUS, buffer.create(1))
+	if not response then return nil end
+	return {
+		active = buffer.readu8(response, HEADER) ~= 0,
+		frame = buffer.readu32(response, HEADER + 8),
+		kb = buffer.readu32(response, HEADER + 16),
+		maxKb = buffer.readu32(response, HEADER + 20),
+	}
+end
+
+-- An empty message asks for versions: data format, control channel, library,
+-- library warning, error code. Returns why the profiler can't be used, or nil.
+local function backendProblem(service)
+	local response = buffer.create(RESPONSE_MAX)
+	if service:ProcessCommand(buffer.create(1), 0, 0, response, 0, RESPONSE_MAX) ~= 20 then
+		return "MicroProfilerService did not answer."
+	end
+	if buffer.readu32(response, 16) ~= 0 then
+		return "The engine says MicroProfiler access is unavailable (error " .. buffer.readu32(response, 16) .. ")."
+	end
+	for offset = 0, 8, 4 do
+		if bit32.rshift(buffer.readu32(response, offset), 16) ~= 1 then
+			return "This Studio's MicroProfiler version is newer than this plugin understands."
+		end
+	end
+	return nil
+end
+
+local function readSlot(service, slot)
+	-- The live slot can change size while it is copied, which reads short.
+	for _ = 1, 3 do
+		local size = service:GetDataSize(slot)
+		local data = buffer.create(size)
+		if size == 0 or service:GetDataInRange(slot, 0, size, data, 0) == size then return data end
+		task.wait()
+	end
+	return nil
+end
+
+-- The engine doesn't say whether capture is on. A paused one serves the same
+-- cached frames on every read, so changing bytes mean someone is recording. Must
+-- run before anything is enabled: enabling the profiler alone can start frames.
+local function isRecording(service)
+	local first = readSlot(service, LIVE_SLOT)
+	for _ = 1, 3 do
+		task.wait(0.1)
+		local again = readSlot(service, LIVE_SLOT)
+		if first and again and buffer.tostring(first) ~= buffer.tostring(again) then return true end
+		first = first or again
+	end
+	return false
+end
+
+local function waitFor(seconds, done)
+	local deadline = os.clock() + seconds
+	while not done() do
+		if os.clock() >= deadline then return false end
+		task.wait()
+	end
+	return true
+end
+
+-- The play DM's plugin clone shares the edit one's settings, which hold the port
+-- and token Transport connects with.
+local function upload(plugin, uploadId, data)
+	local EncodingService = game:GetService("EncodingService" :: any)
+	local port = plugin:GetSetting("port")
+	if type(port) == "number" then Config.setPort(port) end
+	local headers = { ["Content-Type"] = "application/json" }
+	local token = plugin:GetSetting("token")
+	if type(token) == "string" and token ~= "" then headers["Authorization"] = "Bearer " .. token end
+
+	local size = buffer.len(data)
+	local count = math.max(1, math.ceil(size / CHUNK_BYTES))
+	for index = 0, count - 1 do
+		local length = math.min(CHUNK_BYTES, size - index * CHUNK_BYTES)
+		local chunk = buffer.create(length)
+		buffer.copy(chunk, 0, data, index * CHUNK_BYTES, length)
+		local body = HttpService:JSONEncode({
+			id = uploadId,
+			index = index,
+			count = count,
+			data = buffer.tostring(EncodingService:Base64Encode(chunk)),
+		})
+		local problem = nil
+		for attempt = 1, 2 do
+			local ok, res = pcall(function()
+				return HttpService:RequestAsync({ Url = Config.HOST .. "/upload", Method = "POST", Headers = headers, Body = body })
+			end)
+			if ok and res.Success then
+				problem = nil
+				break
+			end
+			problem = if ok then "HTTP " .. tostring(res.StatusCode) else tostring(res)
+			if attempt == 1 then task.wait(0.5) end
+		end
+		if problem then return problem end
+	end
+	return nil
+end
+
+function Profilers.frameCapture(plugin, args)
+	if stopFrameCapture then
+		return failure("profiler_busy", "A frame capture is already running; retry when it returns.")
+	end
+	local okService, service = pcall(function() return game:GetService("MicroProfilerService" :: any) end)
+	if not okService or not service then
+		return failure("profiler_unavailable", "MicroProfilerService is not available: " .. tostring(service), "Update Roblox Studio.")
+	end
+	local seconds = math.clamp(tonumber(args.seconds) or 2, 0.2, 10)
+
+	local slot, wasRecording, touched, streaming, ended = nil, false, false, false, false
+	local function stop()
+		if ended then return end
+		ended = true
+		-- Each on its own, so one failing doesn't leave the others running.
+		if streaming then pcall(controlBool, service, CMD_STREAM_STOP, false) end
+		if touched and not wasRecording then pcall(controlBool, service, CMD_ENABLE_CAPTURE, false) end
+		if slot then pcall(controlU32, service, CMD_RESET_SLOT, slot) end
+	end
+	stopFrameCapture = stop
+
+	local meta = { method = "stream", notes = {} }
+	local data, problem = nil, nil
+	local ok, err = pcall(function()
+		-- A play DataModel that just started can need a moment.
+		waitFor(2, function()
+			problem = backendProblem(service)
+			return problem == nil
+		end)
+		if problem then return end
+
+		wasRecording = isRecording(service)
+		if ended then return end
+		touched = true
+		controlBool(service, CMD_ENABLE_PROFILER, true)
+
+		-- A stream keeps every frame; the live history only the last 11-256.
+		-- Slots 1-4 are the user's own saved captures: only ever use an empty one.
+		local status = streamStatus(service)
+		if status and not status.active then
+			for candidate = 4, 1, -1 do
+				if service:GetDataSize(candidate) == 0 then
+					slot = candidate
+					break
+				end
+			end
+			if slot then streaming = controlU32(service, CMD_STREAM_START, slot) end
+		end
+		if not wasRecording and not controlBool(service, CMD_ENABLE_CAPTURE, true) then
+			problem = "The engine refused to start capturing."
+			return
+		end
+		if streaming then
+			local started = waitFor(1, function()
+				status = streamStatus(service)
+				return status ~= nil and status.active and status.frame > 0
+			end)
+			if started then
+				meta.startFrame = status.frame
+			else
+				controlBool(service, CMD_STREAM_STOP, false)
+				streaming = false
+			end
+		end
+
+		local startedAt = os.clock()
+		task.wait(seconds)
+		meta.seconds = round2(os.clock() - startedAt)
+		if ended then return end
+
+		if streaming then
+			status = streamStatus(service)
+			if status and status.active then
+				meta.stopFrame = status.frame
+				waitFor(2, function()
+					local now = streamStatus(service)
+					return now == nil or not now.active or now.frame >= meta.stopFrame + STREAM_TAIL_FRAMES
+				end)
+			else
+				meta.notes[#meta.notes + 1] = "The recording hit its size limit and ended early."
+			end
+			-- Finalized on the next frame flip, readable the frame after.
+			controlBool(service, CMD_STREAM_STOP, false)
+			waitFor(2, function()
+				task.wait()
+				local now = streamStatus(service)
+				return now == nil or not now.active
+			end)
+			streaming = false
+			task.wait()
+			data = readSlot(service, slot)
+		end
+		if data == nil or buffer.len(data) == 0 then
+			-- Before capture is switched off: a paused read can be stale.
+			data = readSlot(service, LIVE_SLOT)
+			meta.method = "history"
+			meta.startFrame, meta.stopFrame = nil, nil
+			meta.notes[#meta.notes + 1] =
+				"No stream could be recorded, so this covers only the last frames Studio had kept."
+		end
+	end)
+	stop()
+	stopFrameCapture = nil
+
+	if not ok then return failure("profiler_failed", tostring(err)) end
+	if problem then return failure("profiler_unavailable", problem) end
+	if data == nil or buffer.len(data) == 0 then
+		return failure(
+			"profiler_no_frames",
+			"Studio drew no frames while capturing.",
+			"Studio stops drawing while it is minimized or the screen is off. Bring it back and retry."
+		)
+	end
+	meta.bytes = buffer.len(data)
+	meta.leftRecording = wasRecording or nil
+	meta.players = #game:GetService("Players"):GetPlayers()
+	local okUpload, uploadProblem = pcall(upload, plugin, args.uploadId, data)
+	if not okUpload or uploadProblem then
+		return failure(
+			"upload_failed",
+			"The capture was recorded but could not be sent to the MCP server: " .. tostring(uploadProblem),
+			"If another copy of the MCP server owns the port, it may be an older version: restart it."
+		)
+	end
+	return true, meta
+end
+
+-- The test is ending: stop what is still recording. The MicroProfiler belongs to
+-- the whole Studio process, so it would otherwise outlive the play DataModel.
+function Profilers.cancel()
+	if stopScriptProfile then pcall(stopScriptProfile) end
+	if stopFrameCapture then pcall(stopFrameCapture) end
+end
+
+return Profilers
+]]></string>
+      </Properties>
+    </Item>
+    <Item class="ModuleScript" referent="11">
       <Properties>
         <string name="Name">Query</string>
         <string name="Source"><![CDATA[--!nonstrict
@@ -3639,7 +4831,7 @@ return Query
 ]]></string>
       </Properties>
     </Item>
-    <Item class="ModuleScript" referent="9">
+    <Item class="ModuleScript" referent="12">
       <Properties>
         <string name="Name">Read</string>
         <string name="Source"><![CDATA[--!nonstrict
@@ -3993,7 +5185,7 @@ return Read
 ]]></string>
       </Properties>
     </Item>
-    <Item class="ModuleScript" referent="10">
+    <Item class="ModuleScript" referent="13">
       <Properties>
         <string name="Name">Refs</string>
         <string name="Source"><![CDATA[--!nonstrict
@@ -4216,7 +5408,7 @@ return Refs
 ]]></string>
       </Properties>
     </Item>
-    <Item class="ModuleScript" referent="11">
+    <Item class="ModuleScript" referent="14">
       <Properties>
         <string name="Name">Serialize</string>
         <string name="Source"><![CDATA[--!nonstrict
@@ -4326,7 +5518,7 @@ return Serialize
 ]]></string>
       </Properties>
     </Item>
-    <Item class="ModuleScript" referent="12">
+    <Item class="ModuleScript" referent="15">
       <Properties>
         <string name="Name">SessionState</string>
         <string name="Source"><![CDATA[--!nonstrict
@@ -4365,7 +5557,7 @@ return SessionState
 ]]></string>
       </Properties>
     </Item>
-    <Item class="ModuleScript" referent="13">
+    <Item class="ModuleScript" referent="16">
       <Properties>
         <string name="Name">Snapshot</string>
         <string name="Source"><![CDATA[--!nonstrict
@@ -4490,7 +5682,7 @@ return Snapshot
 ]]></string>
       </Properties>
     </Item>
-    <Item class="ModuleScript" referent="14">
+    <Item class="ModuleScript" referent="17">
       <Properties>
         <string name="Name">StatusUi</string>
         <string name="Source"><![CDATA[--!nonstrict
@@ -6344,7 +7536,7 @@ return StatusUi
 ]]></string>
       </Properties>
     </Item>
-    <Item class="ModuleScript" referent="15">
+    <Item class="ModuleScript" referent="18">
       <Properties>
         <string name="Name">Transport</string>
         <string name="Source"><![CDATA[--!nonstrict
@@ -6366,6 +7558,7 @@ local Diagnostics = require(script.Parent.Diagnostics)
 local Refs = require(script.Parent.Refs)
 local EventWatch = require(script.Parent.EventWatch)
 local PlaytestBus = require(script.Parent.PlaytestBus)
+local PlaytestWindow = require(script.Parent.PlaytestWindow)
 local Snapshot = require(script.Parent.Snapshot)
 local HudOverlay = require(script.Parent.HudOverlay)
 local ViewGuard = require(script.Parent.ViewGuard)
@@ -6484,7 +7677,8 @@ end
 -- Shared start path for playtest_play / playtest_run_mode. `execute` is the
 -- yielding StudioTestService call; `firstDeadline` is how long the bus gets to
 -- come up. Returns an error table, or nil once the session is spawning.
-local function startSession(mode, firstDeadline, execute)
+-- The test args handed to `execute` are the caller's plus this window's id.
+local function startSession(mode, firstDeadline, testArgs, execute)
 	clearStaleRun()
 	if _STS_running then
 		return { code = "already_running", mode = _STS_mode }
@@ -6501,10 +7695,11 @@ local function startSession(mode, firstDeadline, execute)
 	_STS_lastResult = nil
 	_STS_gen += 1
 	local myGen = _STS_gen
+	local windowArgs = PlaytestWindow.beginTest(testArgs)
 	-- ExecutePlay/RunModeAsync yields. Spawn it so we return immediately.
 	-- Result (when EndTest fires) is captured into a module-level slot.
 	task.spawn(function()
-		local ok, result = pcall(execute)
+		local ok, result = pcall(execute, windowArgs)
 		-- A newer play has superseded us (play → stop → play race). Don't
 		-- clobber state belonging to the new run.
 		if myGen ~= _STS_gen then return end
@@ -6541,7 +7736,11 @@ local function startSession(mode, firstDeadline, execute)
 			end
 		end
 	end)
-	return startRefusal()
+	local refusal = startRefusal()
+	if refusal then
+		PlaytestWindow.endTest()
+	end
+	return refusal
 end
 
 -- Live status, observed by the UI. `mode` is one of:
@@ -6600,6 +7799,8 @@ local READ_ONLY_COMMANDS = {
 	raycast = true,
 	capture = true,
 	mesh_bake = true,
+	script_profile = true,
+	frame_capture = true,
 }
 
 -- Panel activity label for a command. The server sends the one-word label as
@@ -6915,6 +8116,11 @@ local function forwardToBus(tool, args, ctx)
 		-- same generous budget as a long bridge eval so a deliberate sleep in the
 		-- tuned snippet doesn't read back as bus_timeout.
 		timeout = 30
+	elseif tool == "script_profile" then
+		timeout = math.clamp(tonumber(args and args.seconds) or 3, 0, 15) + 12
+	elseif tool == "frame_capture" then
+		-- Then finalizing the recording and uploading it.
+		timeout = math.clamp(tonumber(args and args.seconds) or 2, 0, 10) + 60
 	end
 	local res, err = PlaytestBus.poll(id, timeout)
 	if err then
@@ -6923,7 +8129,12 @@ local function forwardToBus(tool, args, ctx)
 	if type(res) ~= "table" then
 		return false, { code = "bus_bad_result", tool = tool }
 	end
-	if res.ok then return true, res.value end
+	local value = res.value
+	if type(value) == "table" and value.__evalContext and type(value.value) == "table" then
+		-- The wrapper must not cost the chunk's own value a level of deep()'s limit.
+		value.value = Serialize.jsonSafe(Serialize.deep(value.value))
+	end
+	if res.ok then return true, value end
 	return false, res.error or { code = "bus_unknown_error" }
 end
 
@@ -7029,7 +8240,7 @@ local function dispatch(cmd)
 			if type(args.luau) ~= "string" or args.luau == "" then
 				return false, { code = "bad_args", message = "client_eval requires a non-empty 'luau' string." }
 			end
-			return forwardToBus("client_eval", { luau = args.luau }, clientCtx)
+			return forwardToBus("client_eval", { luau = args.luau, context = args.context }, clientCtx)
 		end
 		if type(args.setup) ~= "string" or args.setup == "" then
 			return false, {
@@ -7042,6 +8253,20 @@ local function dispatch(cmd)
 			duration = args.duration,
 			hz = args.hz,
 		}, clientCtx)
+	elseif tool == "script_profile" or tool == "frame_capture" then
+		local ctx = "server"
+		if tool == "script_profile" and args.target == "client" then
+			ctx = if type(args.player) == "string" and args.player ~= "" then "client:" .. args.player else "client"
+		end
+		if not PlaytestBus.awaitLive(ctx) then
+			return false, {
+				code = "no_playtest",
+				message = "no running playtest answers as " .. ctx .. ".",
+				hint = "Start one with playtest_play, let the game get going, then profile.",
+				players = PlaytestBus.players(),
+			}
+		end
+		return forwardToBus(tool, args, ctx)
 	elseif tool == "tune" then
 		-- tune is `eval`, but inside the RUNNING play DM instead of the edit DM.
 		-- The edit-context plugin (this code) has no live play DataModel, so we
@@ -7061,7 +8286,7 @@ local function dispatch(cmd)
 			return false, { code = "bad_args", message = "tune requires a non-empty 'luau' string." }
 		end
 		-- forwardToBus reshapes the bootstrap's {ok,value|error} into (success, ...).
-		return forwardToBus("tune", { luau = args.luau })
+		return forwardToBus("tune", { luau = args.luau, context = args.context })
 	elseif tool == "read" then
 		local ok, ret = pcall(Read.read, args)
 		if not ok then
@@ -7119,11 +8344,12 @@ local function dispatch(cmd)
 		local refusal = startSession(
 			if players > 1 then "multiplayer" else "play",
 			if players > 1 then 40 else 10,
-			function()
+			args.testArgs,
+			function(testArgs)
 				if players > 1 then
-					return StudioTestService:ExecuteMultiplayerTestAsync(players, args.testArgs or {})
+					return StudioTestService:ExecuteMultiplayerTestAsync(players, testArgs)
 				end
-				return StudioTestService:ExecutePlayModeAsync(args.testArgs or {})
+				return StudioTestService:ExecutePlayModeAsync(testArgs)
 			end
 		)
 		if refusal then
@@ -7131,8 +8357,8 @@ local function dispatch(cmd)
 		end
 		return true, { ok = true, started = _STS_mode, players = players, spawning = true }
 	elseif tool == "playtest_run_mode" then
-		local refusal = startSession("run", 10, function()
-			return StudioTestService:ExecuteRunModeAsync(args.testArgs or {})
+		local refusal = startSession("run", 10, args.testArgs, function(testArgs)
+			return StudioTestService:ExecuteRunModeAsync(testArgs)
 		end)
 		if refusal then
 			return false, refusal
@@ -7166,6 +8392,7 @@ local function dispatch(cmd)
 		-- leaving the plugin permanently stuck at _STS_running=true. Clear up front.
 		_STS_running = false
 		_STS_mode = "edit"
+		PlaytestWindow.endTest()
 		-- Bump generation so a late-resuming spawned coroutine from the stopped
 		-- play won't clobber state for any subsequent play.
 		_STS_gen += 1
@@ -7576,6 +8803,27 @@ end
 -- call can't land in the wrong place. New each plugin load.
 local INSTANCE_ID = HttpService:GenerateGUID(false)
 
+-- The published place's name, which is what Studio's title bar shows; game.Name
+-- can differ from it. The server finds this window by it for a screenshot.
+local titleFor, placeTitle = nil, nil
+local function currentPlaceTitle()
+	local placeId = game.PlaceId
+	if placeId ~= titleFor then
+		titleFor, placeTitle = placeId, nil
+		if placeId ~= 0 then
+			task.spawn(function()
+				local ok, info = pcall(function()
+					return game:GetService("MarketplaceService"):GetProductInfo(placeId)
+				end)
+				if ok and type(info) == "table" and type(info.Name) == "string" and titleFor == placeId then
+					placeTitle = info.Name
+				end
+			end)
+		end
+	end
+	return placeTitle
+end
+
 -- Returns (command|nil, errorTag|nil, errorMessage|nil). A nil command with nil
 -- error means the long-poll timed out cleanly (server alive, just idle) —
 -- re-poll immediately.
@@ -7594,6 +8842,7 @@ local function pollOnce()
 				instanceId = INSTANCE_ID,
 				placeId = game.PlaceId,
 				placeName = game.Name,
+				placeTitle = currentPlaceTitle(),
 			}),
 		})
 	end)
@@ -7797,7 +9046,7 @@ return Transport
 ]]></string>
       </Properties>
     </Item>
-    <Item class="ModuleScript" referent="16">
+    <Item class="ModuleScript" referent="19">
       <Properties>
         <string name="Name">Undo</string>
         <string name="Source"><![CDATA[--!strict
@@ -7831,7 +9080,7 @@ return Undo
 ]]></string>
       </Properties>
     </Item>
-    <Item class="ModuleScript" referent="17">
+    <Item class="ModuleScript" referent="20">
       <Properties>
         <string name="Name">ViewGuard</string>
         <string name="Source"><![CDATA[--!nonstrict
@@ -8190,7 +9439,7 @@ return ViewGuard
 ]]></string>
       </Properties>
     </Item>
-    <Item class="ModuleScript" referent="18">
+    <Item class="ModuleScript" referent="21">
       <Properties>
         <string name="Name">Viewport</string>
         <string name="Source"><![CDATA[--!nonstrict

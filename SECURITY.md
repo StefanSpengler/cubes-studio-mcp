@@ -41,6 +41,8 @@ WebSocket is not subject to CORS at all**. Any page on any site can open one to
 127.0.0.1 and the browser will not stop it. Refusing every upgrade that carries
 an `Origin` is the whole defence there.
 
+`/upload`, where a playtest sends large profiler captures, runs all four too.
+
 `/health` is the single exception, and it is **two-tier**.
 
 Liveness is public: it reveals nothing a port scan does not, and the plugin
@@ -93,7 +95,7 @@ relays it.
 ## Running it read-only
 
 `--read-only`, or `CUBES_MCP_READ_ONLY=1`. Every write-class tool is removed from
-the process: `mutate`, `run_code` and 70 specialists are not registered, cannot
+the process: `mutate`, `run_code` and 78 specialists are not registered, cannot
 be called by name, cannot be found by `search_tools`. `/rpc` refuses writes
 whatever the Studio panel says, and `send()` refuses them at the transport too.
 
@@ -195,20 +197,33 @@ routes refuse it.
 
 ## Data that leaves your machine
 
-Two things, both on purpose and both to Roblox:
+Three things, all on purpose and all to Roblox:
 
 - **The API dump** (`setup.rbxcdn.com`), fetched for the `docs_*` tools and
   cached for 24 hours. Nothing about your place is sent. `CUBES_MCP_OFFLINE=1`
   stops it entirely.
 - **Asset lookups** (`apis.roblox.com`, `thumbnails.roblox.com`), when you use a
   `asset_*` tool. The search terms go out; nothing about your place does.
+- **Game passes and developer products** (`apis.roblox.com`), when you use a
+  `monetization_*` tool. Your Open Cloud key, the item's name, description and price go out.
 - **Nothing else.** No telemetry. Profiles, macros and snapshots are files under
   `~/.cubesmcp` and never leave.
 
-`asset_upload` is the one tool that publishes outward, and it is gated
+`asset_upload` publishes outward, and it is gated
 separately from the Studio write toggle — that toggle is about the open place,
 this is about your Roblox account. It needs `CUBES_MCP_OPEN_CLOUD_KEY` and
 either `confirm: true` or your answer to an elicitation prompt.
+
+`monetization_save` also changes your Roblox account, not the open place. Creating
+an item, or changing a name, price or sale state, needs your answer to a prompt;
+a client that cannot ask you cannot do it, and there is no `confirm` argument.
+
+`studio_open` starts Roblox Studio and `studio_close` asks one Studio window to
+close after asking you. It never force-quits. Like every tool that starts a
+program, they are absent from the read-only build, and so is `video_record`.
+
+`tune` and `client_eval` run code inside your game's own scripts during a
+playtest, so that code can change live game data like any script of yours could.
 
 `asset_insert` brings a stranger's model into your place. Scripts and
 PackageLinks are destroyed **before** anything is parented, and the strip is

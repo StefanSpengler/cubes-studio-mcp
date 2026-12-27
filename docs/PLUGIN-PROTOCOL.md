@@ -91,6 +91,8 @@ global budget of 4 stream clients, also shared with every other plugin.
 | `client_eval` | 1 | the same in one play client; `player` picks which |
 | playtest lifecycle | 1 | see `src/tools/playtest.ts` |
 | **`capture`** | **3** | **`{ png, width, height }`** |
+| `script_profile` | 5 | read-only: CPU time per function, from the playtest's server or one client |
+| `frame_capture` | 5 | read-only: a MicroProfiler capture, sent in chunks to `/upload` |
 | `mesh_bake` | 2 | read-only: `{ positions, normals, colors, indices, center, size, skipped }`, see `plugin/src/MeshTools.luau` |
 | `mesh_build` | 2 | writes: `{ ref, path, vertexCount, triangleCount, size }` |
 
@@ -203,7 +205,7 @@ plugin can push when nothing was asked of it, which long-poll cannot do.
 
 ## Several Studio windows (protocol 5, optional)
 
-Add `instanceId`, and optionally `placeId`, `placeName` and `role`, to `/poll`
+Add `instanceId`, and optionally `placeId`, `placeName`, `placeTitle` and `role`, to `/poll`
 and to the WebSocket `hello`:
 
 ```json
@@ -213,7 +215,9 @@ and to the WebSocket `hello`:
 ```
 
 `instanceId` must be stable for the life of that Studio window and different
-between windows. `role` is free text; `edit`, `server` and `client-N` are what
+between windows. `placeTitle` is the published place's name, which Studio shows in
+its title bar; the server uses it, then `placeName`, to find the window on screen
+when a screenshot has to come from the OS. `role` is free text; `edit`, `server` and `client-N` are what
 the server's own output assumes.
 
 A plugin that sends none of this is filed under a single default id and behaves
@@ -229,6 +233,12 @@ Routing, once ids are in play:
   none chosen it is refused with `choose_window`. If the chosen window has gone
   it is refused once with `window_gone`, so work never moves to another place
   unnoticed.
+
+Plugin settings are one store shared by every window, so whatever a plugin uses
+them for between the edit and play DataModels must be keyed by window.
+`plugin/src/PlaytestWindow.luau` explains how a play DataModel learns its window: a
+`__cubesMCP` key added to dictionary `testArgs`, or a ticket the edit window posts
+when the user presses Play.
 
 ## The `__MCP` sandbox
 

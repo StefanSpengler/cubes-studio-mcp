@@ -2,7 +2,6 @@ import { stat } from "node:fs/promises";
 
 import { objectResult } from "../output-schema.js";
 import { readTool, type ToolContext, type ToolEntry } from "../registry.js";
-import { mainWindows } from "../transport.js";
 import { viewportPixels } from "../vision.js";
 import { VideoError, findFfmpeg, newVideoPath, pickEncoder, recordTo, storyboard, videoInfo, windowInputs } from "../video.js";
 import { listStudioWindows, pickStudioWindow, viewportCrop } from "../video-window.js";
@@ -16,15 +15,6 @@ const clamp = (value: unknown, fallback: number, min: number, max: number) => {
   const v = typeof value === "number" && Number.isFinite(value) ? value : fallback;
   return Math.min(max, Math.max(min, v));
 };
-
-/** The place name of the Studio window a call goes to, or undefined when nothing says. */
-function targetPlace(bridge: ToolContext["bridge"]): string | undefined {
-  const open = bridge.listInstances?.() ?? [];
-  const chosen = open.find((i) => i.id === bridge.chosenInstance);
-  if (chosen) return chosen.placeName;
-  const main = mainWindows(open);
-  return main.length === 1 ? main[0].placeName : undefined;
-}
 
 let recording = false;
 
@@ -44,11 +34,14 @@ async function record(args: any, ctx: ToolContext): Promise<unknown> {
     const frames = Math.round(clamp(args?.frames, 9, 1, MAX_FRAMES));
     const ffmpeg = findFfmpeg();
 
-    const pick = pickStudioWindow(await listStudioWindows(), targetPlace(ctx.bridge));
+    // Resolved once, so the recording and its crop are of the same window.
+    const window = ctx.bridge.resolveWindow?.();
+    const place = ctx.bridge.listInstances?.().find((i) => i.id === window)?.placeName;
+    const pick = pickStudioWindow(await listStudioWindows(), place);
     if ("error" in pick) return pick;
     let crop = null;
     if (args?.region !== "studio") {
-      const size = await viewportPixels(ctx.bridge);
+      const size = await viewportPixels(ctx.bridge, window);
       crop = size && viewportCrop(pick.window, size);
     }
 

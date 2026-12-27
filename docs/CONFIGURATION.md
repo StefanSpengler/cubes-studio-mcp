@@ -90,7 +90,7 @@ wins.
 
 `1`, `true`, or the `--read-only` flag. The server reports itself as
 `cubes-studio-mcp-inspector` so the client can tell which build it got, and
-`tools/list` is `search_tools`, `read`, `screenshot` plus 17 inspector-safe specialists. Every eval-channel tool counts as a write, even one whose Luau only reads, because the bridge refuses `eval` with writes off.
+`tools/list` is `search_tools`, `read`, `screenshot` plus 19 inspector-safe specialists. Every eval-channel tool counts as a write, even one whose Luau only reads, because the bridge refuses `eval` with writes off.
 
 Use it when you want a model looking at a place it must not touch.
 
