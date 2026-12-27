@@ -83,6 +83,8 @@ export interface StudioTransport {
   pushEndpoint?(): { url: string; token: string; owner?: boolean } | null;
   /** Who receives what arrives at `pushEndpoint`; its answer is sent back. Null to stop. */
   onPush?(handler: ((body: unknown) => Promise<unknown>) | null): void;
+  /** Collect a large result a playtest POSTed under this id (src/uploads.ts). Null when it is not all there. */
+  takeUpload?(id: string): Promise<Buffer | null>;
 }
 
 /**

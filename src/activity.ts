@@ -124,6 +124,8 @@ export const TOOL_ACTIVITY: Record<string, string> = {
   // perf
   perf_stats: "Profiling",
   scene_analysis: "Analyzing",
+  profile_scripts: "Profiling",
+  profile_frames: "Profiling",
 
   // cloud
   analytics_query: "Querying",

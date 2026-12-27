@@ -40,6 +40,7 @@ local HttpService = game:GetService("HttpService")
 local RunService = game:GetService("RunService")
 local GameEval = require(script.Parent.GameEval)
 local ViewGuard = require(script.Parent.ViewGuard)
+local Profilers = require(script.Parent.Profilers)
 
 local PlaytestBus = {}
 
@@ -862,6 +863,8 @@ function PlaytestBus.startServerBus()
 	end
 
 	addViewHandlers(HANDLERS)
+	HANDLERS.script_profile = Profilers.scriptProfile
+	HANDLERS.frame_capture = function(args) return Profilers.frameCapture(_plugin, args) end
 
 	-- Read-only: the edit DM owns the inbox (see PlaytestBus.send).
 	local inbox = openInbox(KEY_INBOX .. "server")
@@ -923,6 +926,7 @@ function PlaytestBus.startServerBus()
 			if okDec and type(decoded) == "table" and decoded.reason then
 				reason = tostring(decoded.reason)
 			end
+			Profilers.cancel()
 			pcall(function()
 				StudioTestService:EndTest({ logs = logs, errors = errors, reason = reason })
 			end)
@@ -935,6 +939,7 @@ function PlaytestBus.startServerBus()
 		end
 		task.wait(0.05)
 	end
+	Profilers.cancel()
 	setS(KEY_ALIVE .. "server", nil)
 	setS(KEY_PLAYERS, nil)
 end
@@ -1123,6 +1128,7 @@ function PlaytestBus.startClientBus()
 
 	HANDLERS.client_eval = evalChunk
 	HANDLERS.signal_capture = makeCaptureHandler(true)
+	HANDLERS.script_profile = Profilers.scriptProfile
 	addViewHandlers(HANDLERS)
 
 	-- Every client answers to its own name; one client claims plain "client",

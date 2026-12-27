@@ -59,7 +59,8 @@
     "plugin/CubesMCP.rbxmx",
     "docs",
     "README.md",
-    "SECURITY.md"
+    "SECURITY.md",
+    "THIRD-PARTY-NOTICES.txt"
   ],
   "publishConfig": {
     "access": "public"
