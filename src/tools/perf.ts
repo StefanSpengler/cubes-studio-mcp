@@ -10,9 +10,8 @@ import { objectResult } from "../output-schema.js";
  * (The class as a whole is not all-open: `GetBrowserTrackerId` and
  * `GetPaginatedMemoryByTexture` are RobloxScriptSecurity. Neither is used.)
  *
- * The two profilers the competitor ships are NOT here. `capture_micro_profiler`
- * bundles LibMP into the plugin, and there is no `ScriptProfiler` class in the
- * dump at all. Both are plugin-side work.
+ * These counters say THAT something is heavy; the profilers in profilers.ts say
+ * which code it is.
  *
  * One file per Category value — the registry's own taxonomy names the file,
  * so there is never a question of where a new tool goes.

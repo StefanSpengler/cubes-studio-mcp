@@ -9,6 +9,7 @@ import { currentCall, type CallInfo } from "./call-context.js";
 import { tokenFile } from "./paths.js";
 import { MAX_PROTOCOL_VERSION, MIN_PROTOCOL_VERSION, protocolSupported } from "./protocol.js";
 import { BridgeError, mainWindows, type StudioInstance, type StudioTransport } from "./transport.js";
+import { UploadStore } from "./uploads.js";
 
 /** What the server knows about why it cannot reach Studio. Carries no secrets. */
 export interface BridgeDiagnosis {
@@ -1420,6 +1421,7 @@ export class StudioBridge implements StudioTransport {
     if (url === "/result") return this.routeResult(req, res);
     if (url === "/rpc") return this.routeRpc(req, res);
     if (url === "/mirror") return this.routeMirror(req, res);
+    if (url === "/upload") return this.routeUpload(req, res);
 
     res.statusCode = 404;
     res.end();
@@ -1466,6 +1468,44 @@ export class StudioBridge implements StudioTransport {
       token: this.allowUnauthenticated ? "" : this.token,
       owner: !this.proxying,
     };
+  }
+
+  private readonly uploads = new UploadStore();
+
+  /**
+   * Chunks of a large result from a playtest (src/uploads.ts), or `{ take: id }`
+   * from another copy of this server collecting one its tool asked for. Data
+   * only: nothing here reaches Studio, so the write toggle does not apply.
+   */
+  private async routeUpload(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const body = await readJson(req);
+    if (!body.ok) return sendJson(res, 400, { error: body.code, message: body.message });
+    if (typeof body.value?.take === "string") {
+      const data = this.uploads.take(body.value.take);
+      if (!data) return sendJson(res, 404, { error: "no_such_upload" });
+      res.statusCode = 200;
+      res.setHeader("Content-Type", "application/octet-stream");
+      res.end(data);
+      return;
+    }
+    const problem = this.uploads.add(body.value);
+    sendJson(res, problem ? 400 : 200, problem ? { error: "bad_upload", message: problem } : { ok: true });
+  }
+
+  async takeUpload(id: string): Promise<Buffer | null> {
+    if (!this.proxying) return this.uploads.take(id);
+    // The copy that holds the port received it.
+    try {
+      const res = await fetch(`http://127.0.0.1:${this.port}/upload`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${this.token}` },
+        body: JSON.stringify({ take: id }),
+        signal: AbortSignal.timeout(30_000),
+      });
+      return res.ok ? Buffer.from(await res.arrayBuffer()) : null;
+    } catch {
+      return null;
+    }
   }
 
   private async routePoll(req: IncomingMessage, res: ServerResponse): Promise<void> {

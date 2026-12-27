@@ -251,6 +251,8 @@ local READ_ONLY_COMMANDS = {
 	raycast = true,
 	capture = true,
 	mesh_bake = true,
+	script_profile = true,
+	frame_capture = true,
 }
 
 -- Panel activity label for a command. The server sends the one-word label as
@@ -566,6 +568,11 @@ local function forwardToBus(tool, args, ctx)
 		-- same generous budget as a long bridge eval so a deliberate sleep in the
 		-- tuned snippet doesn't read back as bus_timeout.
 		timeout = 30
+	elseif tool == "script_profile" then
+		timeout = math.clamp(tonumber(args and args.seconds) or 3, 0, 15) + 12
+	elseif tool == "frame_capture" then
+		-- Then finalizing the recording and uploading it.
+		timeout = math.clamp(tonumber(args and args.seconds) or 2, 0, 10) + 60
 	end
 	local res, err = PlaytestBus.poll(id, timeout)
 	if err then
@@ -693,6 +700,20 @@ local function dispatch(cmd)
 			duration = args.duration,
 			hz = args.hz,
 		}, clientCtx)
+	elseif tool == "script_profile" or tool == "frame_capture" then
+		local ctx = "server"
+		if tool == "script_profile" and args.target == "client" then
+			ctx = if type(args.player) == "string" and args.player ~= "" then "client:" .. args.player else "client"
+		end
+		if not PlaytestBus.awaitLive(ctx) then
+			return false, {
+				code = "no_playtest",
+				message = "no running playtest answers as " .. ctx .. ".",
+				hint = "Start one with playtest_play, let the game get going, then profile.",
+				players = PlaytestBus.players(),
+			}
+		end
+		return forwardToBus(tool, args, ctx)
 	elseif tool == "tune" then
 		-- tune is `eval`, but inside the RUNNING play DM instead of the edit DM.
 		-- The edit-context plugin (this code) has no live play DataModel, so we
