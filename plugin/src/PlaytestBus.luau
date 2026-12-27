@@ -38,6 +38,7 @@
 
 local HttpService = game:GetService("HttpService")
 local RunService = game:GetService("RunService")
+local GameEval = require(script.Parent.GameEval)
 local ViewGuard = require(script.Parent.ViewGuard)
 
 local PlaytestBus = {}
@@ -228,6 +229,11 @@ function PlaytestBus.isBound()
 	return _plugin ~= nil
 end
 
+-- Compile a chunk INSIDE the play DM. Two routes, because neither is reliable:
+--   loadstring is gated by a place setting (and ServerScriptService.LoadStringEnabled
+--   is no longer even a member, so it cannot be turned on from here).
+--   ModuleScript.Source + require needs the elevated security the plugin clone
+--   may or may not carry. require caches per Instance, so a fresh one each call.
 local function compileChunk(src)
 	local okLs, produced = pcall(function() return loadstring(src) end)
 	if okLs and type(produced) == "function" then return produced, nil, "loadstring" end
@@ -257,6 +263,40 @@ local function compileChunk(src)
 		return nil, { code = "compile_error", message = "chunk did not produce a function" }, nil
 	end
 	return maker, nil, "modulescript"
+end
+
+-- tune and client_eval. context "game" runs the chunk in the game's script VM
+-- (GameEval) and answers { __evalContext, value, fellBack? }, so that the caller
+-- always learns where it ran. Anything else, which is also what servers from
+-- before the option send, runs it here in the plugin VM and answers the bare value.
+local function evalChunk(args)
+	local src = tostring(args.luau or "")
+	local wantsGame = args.context == "game"
+	local fellBack = nil
+	if wantsGame then
+		local ran, success, ret = GameEval.run(src)
+		if ran then
+			if success then return true, { __evalContext = "game", value = ret } end
+			return false, ret
+		end
+		fellBack = tostring(success)
+	end
+	local function fail(code, message)
+		if fellBack then
+			message ..= " (plugin context, not the game's: " .. fellBack .. ")"
+		end
+		return false, { code = code, message = message }
+	end
+	local fn, compileErr, via = compileChunk(src)
+	if not fn then return fail(compileErr.code, compileErr.message) end
+	local ok, ret = pcall(fn)
+	if not ok then return fail("runtime_error", tostring(ret)) end
+	if ret == nil then ret = { __void = true } end
+	if wantsGame then
+		return true, { __evalContext = "plugin", value = ret, fellBack = fellBack }
+	end
+	if type(ret) == "table" and ret.__via == nil then ret.__via = via end
+	return true, ret
 end
 
 -- Allocate a fresh command id. Timestamp prefix prevents collision across plays
@@ -663,33 +703,7 @@ function PlaytestBus.startServerBus()
 
 	local HANDLERS = {}
 
-	-- tune: run arbitrary Luau inside the running play DM (server context). This
-	-- mirrors Transport.luau's `eval` handler exactly — same ok / compile_error /
-	-- runtime_error shapes, same {__void=true} sentinel for a nil return — so the
-	-- MCP server can treat a play-DM `tune` result the same as an edit-DM eval.
-	--
-	-- This clone runs with plugin security, where loadstring is available. Guard
-	-- anyway in case some Studio context strips it.
-	-- Compile a chunk INSIDE the play DM. Two routes, because neither is reliable:
-	--   loadstring is gated by a place setting (and ServerScriptService.LoadStringEnabled
-	--   is no longer even a member, so it cannot be turned on from here).
-	--   ModuleScript.Source + require needs the elevated security the plugin clone
-	--   may or may not carry. require caches per Instance, so a fresh one each call.
-	HANDLERS.tune = function(args)
-		local fn, compileErr, via = compileChunk(tostring(args.luau or ""))
-		if not fn then
-			return false, { code = compileErr and compileErr.code or "compile_error", message = compileErr and compileErr.message or "compile failed" }
-		end
-		local ok, ret = pcall(fn)
-		if not ok then
-			return false, { code = "runtime_error", message = tostring(ret) }
-		end
-		if ret == nil then
-			ret = { __void = true }
-		end
-		if type(ret) == "table" and ret.__via == nil then ret.__via = via end
-		return true, ret
-	end
+	HANDLERS.tune = evalChunk
 
 	HANDLERS.character_state = function(args)
 		local hum, char, hrp, err = resolveCharacter(args)
@@ -1107,16 +1121,7 @@ function PlaytestBus.startClientBus()
 
 	local HANDLERS = {}
 
-	HANDLERS.client_eval = function(args)
-		local fn, err, via = compileChunk(tostring(args.luau or ""))
-		if not fn then return false, err end
-		local ok, ret = pcall(fn)
-		if not ok then return false, { code = "runtime_error", message = tostring(ret) } end
-		if ret == nil then ret = { __void = true } end
-		if type(ret) == "table" and ret.__via == nil then ret.__via = via end
-		return true, ret
-	end
-
+	HANDLERS.client_eval = evalChunk
 	HANDLERS.signal_capture = makeCaptureHandler(true)
 	addViewHandlers(HANDLERS)
 

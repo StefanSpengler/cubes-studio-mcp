@@ -88,6 +88,7 @@ global budget of 4 stream clients, also shared with every other plugin.
 | `diagnostics` | 1 | recent errors/warnings, run mode, totals |
 | `viewport` | 1 | camera state plus on-screen instances with 2D bounds |
 | `tune` | 1 | eval, but in the running playtest's server DataModel |
+| `client_eval` | 1 | the same in one play client; `player` picks which |
 | playtest lifecycle | 1 | see `src/tools/playtest.ts` |
 | **`capture`** | **3** | **`{ png, width, height }`** |
 | `mesh_bake` | 2 | read-only: `{ positions, normals, colors, indices, center, size, skipped }`, see `plugin/src/MeshTools.luau` |
@@ -101,6 +102,13 @@ decimals before packing and the server re-rounds after widening, so they equal
 the JSON path for |x| < 1024. A plugin that ignores the arg replies with arrays,
 and the server accepts either per field. `mesh_build` is still arrays only: the
 handshake carries no capability field the server could negotiate it on.
+
+`tune` and `client_eval` take `context`. With `"game"` the chunk runs in the
+game's script VM (`plugin/src/GameEval.luau`), so `require` returns the modules
+the running scripts hold, and the answer is `{ __evalContext, value, fellBack? }`:
+`fellBack` is why it ran in the plugin's VM instead. Without it, or with
+`"plugin"`, the chunk runs in the plugin's VM and the answer is the bare value.
+A plugin that predates the option always does the latter.
 
 Protocol 4 adds the WebSocket transport below; it carries the same commands.
 
