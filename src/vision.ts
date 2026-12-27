@@ -296,7 +296,7 @@ async function captureTempDir(): Promise<string | undefined> {
  * The 3D viewport's size in pixels, read from the plugin's camera, for an exact
  * crop. Null when there is no plugin or no answer; the insets apply then.
  */
-async function viewportPixels(bridge: ToolContext["bridge"] | undefined): Promise<{ w: number; h: number } | null> {
+export async function viewportPixels(bridge: ToolContext["bridge"] | undefined): Promise<{ w: number; h: number } | null> {
   if (!bridge?.connected) return null;
   try {
     const reply = (await bridge.send(

@@ -243,6 +243,8 @@ describe("write gate: behaviour, not labels", () => {
       "profile.ts", // per-place profiles
       "script-history.ts", // saved script versions under CUBES_MCP_HOME/history
       "sourcemap.ts", // reads sourcemap.json
+      "video-window.ts", // spawns PowerShell to list the Studio windows
+      "video.ts", // spawns ffmpeg, keeps recordings under CUBES_MCP_HOME/videos
       "vision.ts", // spawns the capture tool, writes a temp PNG
     ]);
 

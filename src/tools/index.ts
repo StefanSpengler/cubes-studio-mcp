@@ -15,6 +15,8 @@ import { DOCS_TOOLS } from "./docs.js";
 import { ASSETS_TOOLS } from "./assets.js";
 import { PERF_TOOLS } from "./perf.js";
 import { CLOUD_TOOLS } from "./cloud.js";
+import { MONETIZATION_TOOLS } from "./monetization.js";
+import { VIDEO_TOOLS } from "./video.js";
 
 /**
  * Every specialist tool, assembled from the per-category files.
@@ -42,4 +44,6 @@ export const ALL_TOOLS: ToolEntry[] = [
   ...ASSETS_TOOLS,
   ...PERF_TOOLS,
   ...CLOUD_TOOLS,
+  ...MONETIZATION_TOOLS,
+  ...VIDEO_TOOLS,
 ];
